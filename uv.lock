@@ -2131,7 +2131,7 @@ test = [
 
 [package.dev-dependencies]
 docs = [
-    { name = "tracecite-docs", extra = ["docs"] },
+    { name = "tracecite-docs", extra = ["python"] },
 ]
 
 [package.metadata]
@@ -2146,11 +2146,11 @@ requires-dist = [
 provides-extras = ["evidence", "test"]
 
 [package.metadata.requires-dev]
-docs = [{ name = "tracecite-docs", extras = ["docs"], specifier = ">=0.0.1" }]
+docs = [{ name = "tracecite-docs", extras = ["python"], specifier = ">=0.0.2" }]
 
 [[package]]
 name = "tracecite-docs"
-version = "0.0.1"
+version = "0.0.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beautifulsoup4" },
@@ -2158,13 +2158,13 @@ dependencies = [
     { name = "tabulate" },
     { name = "tracecite" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5c/eb/f7c3b0d1fd92834852b64f40064779c02d27bd689e2c2965d57ee283c3d6/tracecite_docs-0.0.1.tar.gz", hash = "sha256:a1bb4228fd9fb92139891c2f6d7308e90ac25cce06cd383f26d48aaf9d5059c2", size = 67110, upload-time = "2026-11-06T05:24:35.317Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1d/77/d72c34b5098b6eddab469d0e08c2d98bf7099c3a7b224452beda369ac93b/tracecite_docs-0.0.2.tar.gz", hash = "sha256:136d839e512c0da5243771d5c05bb1b54fa9c0499885387f8437cbc99cd858a7", size = 66155, upload-time = "2026-11-06T13:48:40.889Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/56/ff/1719daebd8484a21a9438239373be5f98624587345c3fc2c0deb5ba344f2/tracecite_docs-0.0.1-py3-none-any.whl", hash = "sha256:c2f0059c7f17b389226cc99f30131a2bf961f7b5c011b5d36e998125ad66f2ad", size = 58085, upload-time = "2026-11-06T05:24:36.883Z" },
+    { url = "https://files.pythonhosted.org/packages/61/7c/3dcd68ca812bdca2b27fc53ab276b36053082680c6749c1c490c87ac2b36/tracecite_docs-0.0.2-py3-none-any.whl", hash = "sha256:736db9d2ae898ea7b5870b30d9accfb847f011372c5776c4860d4d42d5b4e996", size = 57862, upload-time = "2026-11-06T13:48:39.93Z" },
 ]
 
 [package.optional-dependencies]
-docs = [
+python = [
     { name = "ipykernel" },
     { name = "nbclient" },
     { name = "nbformat" },

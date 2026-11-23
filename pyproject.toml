@@ -38,7 +38,7 @@ test = ["build>=1.2", "pytest>=8.4,<9"]
 
 [dependency-groups]
 # Builds the documentation site; the published package does not depend on it.
-docs = ["tracecite-docs[docs]>=0.0.1"]
+docs = ["tracecite-docs[python]>=0.0.2"]
 
 [tool.uv]
 default-groups = ["docs"]
