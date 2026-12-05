@@ -1210,6 +1210,7 @@ def test_metadata_only_rewrite_keeps_pages_and_assets_until_text_changes(
     with closing(schema.connect(database_path)) as conn:
         pages, assets, _ = stored(conn)
         assert [row["text"] for row in pages] != [row["text"] for row in before[0]]
+        assert assets
         assert {row["asset_path"] for row in assets}.isdisjoint(
             row["asset_path"] for row in before[1]
         )
