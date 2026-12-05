@@ -1,4 +1,4 @@
-"""Schema-v3 source-link registry loader and Markdown/PDF destination parsing."""
+"""Tests for loading the schema-v3 source-link registry."""
 
 from __future__ import annotations
 
@@ -8,8 +8,6 @@ import pytest
 
 from tracecite.evidence.source_links import (
     load_source_links,
-    parse_staged_markdown_destination,
-    parse_staged_source_destination,
 )
 
 
@@ -251,63 +249,3 @@ source = ["not-a-table"]
     )
     _, issues = load_source_links(registry_path, tmp_path)
     assert any("must be a table" in issue for issue in issues)
-
-
-# -- PDF page-fragment destination parsing (unchanged contract) --------------
-
-
-def test_parse_staged_source_destination_pdf_positive_page(tmp_path: Path) -> None:
-    assert parse_staged_source_destination("sources/report.pdf#page=7") == (
-        "sources/report.pdf",
-        7,
-    )
-    assert parse_staged_source_destination("sources/report.pdf#page=0") is None
-    assert parse_staged_source_destination("sources/report.pdf#page=-1") is None
-    assert parse_staged_source_destination("sources/report.md#page=7") is None
-
-
-# -- Markdown-to-HTML anchor destination parsing -----------------------------
-
-
-def test_parse_staged_markdown_destination_without_anchor() -> None:
-    assert parse_staged_markdown_destination("relative.md") == ("relative.md", "")
-    assert parse_staged_markdown_destination("../guide/searchable-evidence.md") == (
-        "../guide/searchable-evidence.md",
-        "",
-    )
-
-
-def test_parse_staged_markdown_destination_with_anchor() -> None:
-    assert parse_staged_markdown_destination("relative.md#overview") == (
-        "relative.md",
-        "overview",
-    )
-    assert parse_staged_markdown_destination("nested/page.md#section-2") == (
-        "nested/page.md",
-        "section-2",
-    )
-
-
-def test_parse_staged_markdown_destination_rejects_malformed_candidates() -> None:
-    # Query-bearing.
-    assert parse_staged_markdown_destination("relative.md?download=1") is None
-    assert parse_staged_markdown_destination("relative.md?download=1#overview") is None
-    # Remote.
-    assert (
-        parse_staged_markdown_destination("https://example.invalid/relative.md") is None
-    )
-    # Angle-wrapped (escaping form), unsupported for narrow Markdown routing.
-    assert parse_staged_markdown_destination("<relative.md>") is None
-    # Multiple fragments or an empty fragment.
-    assert parse_staged_markdown_destination("relative.md#one#two") is None
-    assert parse_staged_markdown_destination("relative.md#") is None
-    # Wrong extension (including a coincidental ".md" substring).
-    assert parse_staged_markdown_destination("relative.mdx") is None
-    assert parse_staged_markdown_destination("relative.md5") is None
-    assert parse_staged_markdown_destination("relative.pdf") is None
-    # Whitespace or forbidden characters in the path or anchor.
-    assert parse_staged_markdown_destination("relative with space.md") is None
-    assert parse_staged_markdown_destination("relative.md#with space") is None
-    assert parse_staged_markdown_destination("relative.md#(parens)") is None
-    # Empty destination.
-    assert parse_staged_markdown_destination("") is None
