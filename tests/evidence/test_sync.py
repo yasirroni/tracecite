@@ -1163,6 +1163,58 @@ def test_same_size_same_mtime_content_change_is_not_fast_unchanged(
         assert "Evidence bravo 2222." in body
 
 
+def test_metadata_only_rewrite_keeps_pages_and_assets_until_text_changes(
+    one_pdf_corpus, manifest_path, corpus_dir, database_path, make_embedder
+):
+    import hashlib
+
+    import pymupdf
+
+    def stored(conn):
+        return (
+            conn.execute("SELECT * FROM pages ORDER BY page_id").fetchall(),
+            conn.execute("SELECT * FROM assets ORDER BY asset_id").fetchall(),
+            conn.execute("SELECT chunk_id FROM chunks ORDER BY chunk_id").fetchall(),
+        )
+
+    sync_module.sync(corpus_dir, manifest_path, database_path, embedder=make_embedder())
+    with closing(schema.connect(database_path)) as conn:
+        before = stored(conn)
+
+    # A reference-manager export writes a highlight and a new modification
+    # date into the file without changing its text.
+    with pymupdf.open(one_pdf_corpus) as document:
+        page = document[0]
+        page.add_highlight_annot(page.search_for("Introduction")[0])
+        document.set_metadata({"modDate": "D:20991231000000"})
+        data = document.tobytes()
+    one_pdf_corpus.write_bytes(data)
+
+    report = sync_module.sync(
+        corpus_dir, manifest_path, database_path, embedder=make_embedder()
+    )
+    assert report.sources_reparsed == ["doc.pdf"]
+    with closing(schema.connect(database_path)) as conn:
+        assert stored(conn) == before
+        row = conn.execute(
+            "SELECT sha256 FROM sources WHERE path = 'doc.pdf'"
+        ).fetchone()
+        assert row["sha256"] == hashlib.sha256(data).hexdigest()
+        assert sync_module.integrity_check(conn) == []
+
+    build_pdf(
+        one_pdf_corpus,
+        [["Introduction", "The introduction now has different wording."], ["Methods"]],
+    )
+    sync_module.sync(corpus_dir, manifest_path, database_path, embedder=make_embedder())
+    with closing(schema.connect(database_path)) as conn:
+        pages, assets, _ = stored(conn)
+        assert [row["text"] for row in pages] != [row["text"] for row in before[0]]
+        assert {row["asset_path"] for row in assets}.isdisjoint(
+            row["asset_path"] for row in before[1]
+        )
+
+
 def test_sync_reports_missing_explicit_source_and_still_applies_the_rest(
     corpus_dir, manifest_path, database_path, make_embedder
 ):

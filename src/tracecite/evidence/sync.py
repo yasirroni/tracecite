@@ -201,6 +201,8 @@ class _SourcePlan:
     snapshot_path: Path | None = None
     units: list[ParsedChunkUnit] = field(default_factory=list)
     pages: list = field(default_factory=list)
+    # A reparse whose pages equal the stored rows keeps its pages and assets.
+    pages_unchanged: bool = False
     # The chunk diff: (existing row, candidate) pairs, the chunk ids to
     # delete, and the candidates to insert.
     matched: list = field(default_factory=list)
@@ -210,6 +212,33 @@ class _SourcePlan:
     @property
     def content_path(self) -> Path:
         return self.snapshot_path or self.abs_path
+
+
+_PAGE_COLUMNS = (
+    "physical_page, printed_label, text, extraction_method, extraction_status, "
+    "section_candidates, layout_json"
+)
+
+
+def _page_values(page) -> tuple:
+    return (
+        page.physical_page,
+        page.printed_label,
+        page.text,
+        page.extraction_method,
+        page.extraction_status,
+        json.dumps(page.section_candidates),
+        None if page.layout is None else json.dumps(page.layout),
+    )
+
+
+def _stored_pages_match(conn: sqlite3.Connection, plan: _SourcePlan) -> bool:
+    stored = conn.execute(
+        f"SELECT {_PAGE_COLUMNS} FROM pages WHERE source_pk = ? ORDER BY physical_page",
+        (plan.source_pk,),
+    ).fetchall()
+    parsed = sorted(plan.pages, key=lambda page: page.physical_page)
+    return [tuple(row) for row in stored] == [_page_values(page) for page in parsed]
 
 
 def _source_error(exc: Exception, plan: _SourcePlan) -> str:
@@ -653,6 +682,14 @@ def sync(
 
         # ---- parse or rechunk each plan ----
         plans = [plan for plan in plans if _load_units(conn, plan, report)]
+        # A rewrite that changes only file metadata, such as an exported copy
+        # with a new modification date or embedded annotations, extracts the
+        # same pages, so the stored pages and page renders stay valid.
+        # NOTE: A figure image replaced without any text change is not
+        # detected, because page layouts record text blocks only.
+        for plan in plans:
+            if plan.action == "reparse" and not options.full:
+                plan.pages_unchanged = _stored_pages_match(conn, plan)
 
         # ---- build chunk candidates and diff against existing rows ----
         for plan in plans:
@@ -690,6 +727,7 @@ def sync(
         for plan in plans:
             if (
                 plan.action == "rechunk"
+                or plan.pages_unchanged
                 or plan.source_type != "pdf"
                 or not options.generate_assets
             ):
@@ -822,32 +860,14 @@ def sync(
                 report.chunks_added += len(new_chunks)
 
                 # pages and assets change only when the source was parsed
-                if plan.action != "rechunk":
+                if plan.action != "rechunk" and not plan.pages_unchanged:
                     conn.execute(
                         "DELETE FROM pages WHERE source_pk = ?", (plan.source_pk,)
                     )
                     conn.executemany(
-                        """
-                        INSERT INTO pages (
-                            source_pk, physical_page, printed_label, text,
-                            extraction_method, extraction_status, section_candidates, layout_json
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        [
-                            (
-                                plan.source_pk,
-                                page.physical_page,
-                                page.printed_label,
-                                page.text,
-                                page.extraction_method,
-                                page.extraction_status,
-                                json.dumps(page.section_candidates),
-                                None
-                                if page.layout is None
-                                else json.dumps(page.layout),
-                            )
-                            for page in plan.pages
-                        ],
+                        f"INSERT INTO pages (source_pk, {_PAGE_COLUMNS}) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        [(plan.source_pk, *_page_values(page)) for page in plan.pages],
                     )
                     if plan.source_type == "pdf" and options.generate_assets:
                         _persist_assets(
