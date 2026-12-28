@@ -161,7 +161,7 @@ tracecite verify quote reports/example.pdf 4-5 "Exact quotation" --database evid
 ```
 
 - `exact`: the quotation occurs verbatim.
-- `normalised`: matches after collapsing whitespace, straightening curly quotes and apostrophes, ignoring case, and joining words hyphenated at a line end. A marked omission (`...`, `. . .`, `[...]`, or `\ldots` in LaTeX) can stand for any words between two passages that both match, in order. Read the omitted words yourself: nothing checks that leaving them out keeps the meaning.
+- `normalised`: matches after collapsing whitespace, straightening curly quotes and apostrophes, ignoring case, and joining words hyphenated at a line end. A marked omission (`...`, `[...]`, or `\ldots` in LaTeX) can stand for any words between two passages that both match, in order. Read the omitted words yourself: nothing checks that leaving them out keeps the meaning.
 - `not-found`: anything else, including one changed word.
 - `page-not-indexed` or `source-not-indexed`: the page range or the source is not in the database; these exit 2, other failures exit 1.
 
@@ -190,9 +190,9 @@ failed: 1/11 quotes (10 passed, 1 failed, 0 skipped)
 A quotation is a block quote that states the PDF page it comes from:
 
 - In Markdown, and in the `# %% [markdown]` cells of a `.py` file, cite the page after the quotation (`> "Quotation" ([p. 4](reports/example.pdf#page=4))`) or in the paragraph or list item before it, with an inline link or a reference label.
-- In LaTeX, use a `quote` or `quotation` environment with a citation that gives the page, such as `\cite[p.~4]{key}`. The `file` field of the key in the `--bib` file names the PDF, which is matched to an indexed PDF by file name. `p. 4` is the page that prints the number 4, or the fourth page of the PDF; write `PDF p. 4` for the fourth page only.
+- In LaTeX, use a `quote` or `quotation` environment with a citation that gives the page, such as `\cite[p.~4]{key}`. The `file` field of the key in the `--bib` file names the PDF, which is matched to an indexed PDF by file name. `p. 4` is the page that prints the number 4, or the fourth page of the PDF.
 
-Block quotes with neither quotation marks nor a citation, and quotations from a web page or workbook, are counted as skipped.
+Block quotes with neither quotation marks nor a citation, and quotations that name a web page or workbook as their source, are counted as skipped.
 
 To check staged files with [pre-commit](https://pre-commit.com), add a local hook. It uses the database on your computer, so it does not suit a CI service without one:
 

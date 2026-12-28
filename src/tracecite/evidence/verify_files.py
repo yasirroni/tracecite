@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
@@ -21,12 +20,9 @@ from .verify import (
     verify_quote,
 )
 
-_CELL_RE = re.compile(r"^# ?%%(?P<title>.*)$")
-_MARKDOWN_CELL_RE = re.compile(r"\[(?:markdown|md)\]")
-
 _TEX_COMMENT_RE = re.compile(r"(?<!\\)%.*")
 _TEX_QUOTE_RE = re.compile(
-    r"\\begin\{(?P<name>quote|quotation)\}(?P<body>.*?)\\end\{(?P=name)\}(?P<after>[^\n]*)",
+    r"\\begin\{(?P<name>quote|quotation)\}(?P<body>.*?)\\end\{(?P=name)\}",
     re.DOTALL,
 )
 _TEX_CITE_RE = re.compile(
@@ -35,13 +31,12 @@ _TEX_CITE_RE = re.compile(
 # The text before a quote block ends at a blank line or at another environment.
 _TEX_PARAGRAPH_END_RE = re.compile(r"\n[^\S\n]*\n|\\(?:begin|end)\{[^}]*\}")
 _TEX_PAGE_RE = re.compile(
-    r"(?:^(?=[\d\s\u2013-]+$)|\bpp?\.?\s*)(?P<first>\d+)(?:\s*[-\u2013]+\s*(?P<last>\d+))?"
+    r"\bpp?\.?\s*(?P<first>\d+)(?:\s*[-\u2013]+\s*(?P<last>\d+))?"
 )
-_TEX_PDF_PAGE_RE = re.compile(rf"\bPDF\s+{_TEX_PAGE_RE.pattern}", re.IGNORECASE)
 _TEX_TEXT = [
     (re.compile(pattern), text)
     for pattern, text in (
-        (r"\\(?:l?dots|textellipsis)\b\s*", "\u2026"),
+        (r"\\l?dots\b\s*", "\u2026"),
         (r"\\(?:emph|text[a-z]+)\s*(?=\{)", ""),
         (r"\\times\b\s*", "\u00d7"),
         (r"~|\\[\\,;: ]", " "),
@@ -149,8 +144,8 @@ def _markdown_cells(lines: Iterable[tuple[int, str]]) -> Iterator[tuple[int, str
     """Yield the uncommented Markdown cells of a percent-format script."""
     in_markdown = False
     for number, line in lines:
-        if cell := _CELL_RE.match(line):
-            in_markdown = bool(_MARKDOWN_CELL_RE.search(cell.group("title")))
+        if line.startswith("# %%"):
+            in_markdown = "[markdown]" in line
             yield number, ""
         elif in_markdown and line.startswith("#"):
             yield number, line[1:].removeprefix(" ")
@@ -161,7 +156,6 @@ class _TexCitation:
     key: str
     first: int | None
     last: int | None
-    pdf_page: bool
 
 
 @dataclass(frozen=True)
@@ -175,7 +169,7 @@ class _TexQuote:
 def _tex_quotes(text: str) -> Iterator[_TexQuote]:
     text = _TEX_COMMENT_RE.sub("", text)
     for block in _TEX_QUOTE_RE.finditer(text):
-        body, citations = _tex_text(block.group("body") + block.group("after"))
+        body, citations = _tex_text(block.group("body"))
         before = _TEX_PARAGRAPH_END_RE.split(text[: block.start()].rstrip())[-1]
         # Only a page citation introduces the quotation; others support the prose.
         introduced = [c for c in _tex_text(before)[1] if c.first is not None]
@@ -194,12 +188,11 @@ def _tex_text(tex: str) -> tuple[str, list[_TexCitation]]:
     def cite(match: re.Match[str]) -> str:
         notes = re.findall(r"\[([^\]]*)\]", match.group("notes"))
         note = notes[-1].replace("~", " ").replace("\\", "") if notes else ""
-        pdf_page = _TEX_PDF_PAGE_RE.search(note)
-        page = pdf_page or _TEX_PAGE_RE.search(note)
+        page = _TEX_PAGE_RE.search(note)
         first = int(page["first"]) if page else None
         last = int(page["last"] or page["first"]) if page else None
         keys = [key.strip() for key in match.group("keys").split(",")]
-        citations.extend(_TexCitation(k, first, last, bool(pdf_page)) for k in keys)
+        citations.extend(_TexCitation(key, first, last) for key in keys)
         return SOURCE_MARK * len(keys)
 
     text = _TEX_CITE_RE.sub(cite, tex)
@@ -237,11 +230,9 @@ def _verify_tex_quote(
         return failed(detail, citation.key, citation.first)
     results = []
     for source_path in library[citation.key]:
-        starts = [citation.first]
-        if not citation.pdf_page:
-            starts += _pages_printing(conn, source_path, citation.first)
+        printing = _pages_printing(conn, source_path, citation.first)
         span = citation.last - citation.first
-        for start in starts:
+        for start in [citation.first, *printing]:
             checked = verify_quote(
                 conn, source_path, start, quote.text, max(start, start + span)
             )
@@ -303,4 +294,4 @@ def _load_library(conn, bib_paths: Sequence[Path]) -> dict[str, list[str]]:
 
 
 def _file_name(path: str) -> str:
-    return unicodedata.normalize("NFC", path.rsplit("/", 1)[-1].strip())
+    return path.rsplit("/", 1)[-1].strip()

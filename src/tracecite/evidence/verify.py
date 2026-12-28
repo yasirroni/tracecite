@@ -35,11 +35,9 @@ _LINE_END_HYPHEN_RE = re.compile(r"[-\xad](?<=\w.)[^\S\n]*\n\s*(?=\w)")
 _SOFT_HYPHEN_RE = re.compile(r"\xad(?:[^\S\n]*\n\s*)?")
 _WORD_HYPHEN_RE = re.compile(r"((?<=\w)- ?(?=\w))")
 _BETWEEN_LETTERS_RE = re.compile(r"(?<=[^\W\d_])(?=[^\W\d_])")
-# Three dots, or four with the full stop of a sentence, spaced or not.
-_DOTS = r"(?:\.(?:\s?\.){2,3}|(?:\.\s?)?\u2026(?:\s?\.)?)"
-_OMISSION_RE = re.compile(rf"\s*(?:\[\s*{_DOTS}\s*\]|\(\s*{_DOTS}\s*\)|{_DOTS})\s*")
-# An omission replaces whole words, so neither end may cut a word or a number.
-_WORD_EDGE = r"(?!(?<=[^\W\d_])[^\W\d_])(?!(?<=\d)\d)"
+_OMISSION_RE = re.compile(r"\s*(?:\[(?:\.{3}|\u2026)\]|\.{3}|\u2026)\s*")
+# An omission replaces whole words, so neither end may cut one.
+_WORD_EDGE = r"(?!(?<=\w)\w)"
 _FENCE_RE = re.compile(r"^\s{0,3}(?P<marker>`{3,}|~{3,})(?P<suffix>.*)$")
 # A run of N backticks opens a code span that the next run of exactly N closes.
 _CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:.*?[^`])??\1(?!`)")
@@ -381,9 +379,6 @@ def verify_markdown(
         if not marked:
             # Prose such as m[i][j] looks like a citation with an undefined label.
             cited = [source for source in cited if source.page]
-        elif any(source.page for source in cited):
-            # A link to the whole PDF may stand beside the link to the page.
-            cited = [s for s in cited if s.page or not s.path]
         if not cited:
             if sources or not marked:
                 return QuoteVerification("skipped", 0, quote, line=line)
@@ -441,11 +436,7 @@ def verify_markdown(
         if line.strip() == "":
             paragraph_break_pending = True
             continue
-        cited = [
-            source
-            for source in _sources_in(line, defined)
-            if source.page is not None or is_remote(source.path)
-        ]
+        cited = [s for s in _sources_in(line, defined) if s.page is not None]
         if _HEADING_OR_RULE_RE.match(line):
             paragraph = []
         elif paragraph_break_pending or _LIST_ITEM_RE.match(line):

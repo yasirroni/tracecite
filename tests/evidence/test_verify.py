@@ -91,8 +91,6 @@ def test_verify_quote_folds_quote_marks_and_case_but_not_words(
         ("in 2025-26 only", "normalised"),
         ("better utilization ... during load-shedding", "normalised"),
         ("better utilization [\u2026] during load-shedding", "normalised"),
-        ("better utilization . . . during load-shedding", "normalised"),
-        ("better utilization of aggregate. ... during load-shedding", "normalised"),
         # An omission does not hide a cut word or number.
         ("better utiliz ... during load-shedding", "not-found"),
         ("better utilization ... ring load-shedding", "not-found"),
