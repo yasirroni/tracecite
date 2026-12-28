@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from urllib.parse import unquote
 
 from .chunking import normalise_text
 from .paths import PathAuthorityError, normalise_source_path, source_row_for_path
@@ -11,11 +13,22 @@ from .source_links import load_source_links, parse_source_link_destination
 
 _DEFINITION_LIKE_RE = re.compile(r"^\[(?P<key>[^\]]+)\]:")
 _CITATION_RE = re.compile(r"\[[^\]]*\]\[(?P<key>[^\]]+)\]")
-_BLOCKQUOTE_RE = re.compile(r"^>\s?(?P<quote>.*)$")
+# A reference citation, an inline link, or the mark left by a code span.
+_CODE_SPAN = "``"
+_SOURCE_RE = re.compile(
+    _CITATION_RE.pattern
+    + r"|\[[^\]]*\]\((?P<destination><[^>]*>|(?:[^()]|\([^()]*\))*)\)|"
+    + _CODE_SPAN
+)
+# Replaces each source inside a quote block while its quotation marks are paired.
+SOURCE_MARK = "\ufffc"
+_BLOCKQUOTE_RE = re.compile(r"^\s{0,3}>\s?(?P<quote>.*)$")
+_LIST_ITEM_RE = re.compile(r"^\s{0,3}(?:[-+*]|\d+[.)])\s+")
+_HEADING_OR_RULE_RE = re.compile(r"^\s{0,3}(?:#{1,6}\s|[-*_](?:\s*[-*_]){2,}\s*$)")
 # Stands for a hyphen that ends a line of page text. The text does not say whether
 # the hyphen belongs to the word ("load-shedding") or only splits it ("uti-lization").
 _BREAK = "\x00"
-_LINE_END_HYPHEN_RE = re.compile(r"(?<=\w)[-\xad][^\S\n]*\n\s*(?=\w)")
+_LINE_END_HYPHEN_RE = re.compile(r"[-\xad](?<=\w.)[^\S\n]*\n\s*(?=\w)")
 _SOFT_HYPHEN_RE = re.compile(r"\xad(?:[^\S\n]*\n\s*)?")
 _WORD_HYPHEN_RE = re.compile(r"((?<=\w)- ?(?=\w))")
 _BETWEEN_LETTERS_RE = re.compile(r"(?<=[^\W\d_])(?=[^\W\d_])")
@@ -44,6 +57,8 @@ class QuoteVerification:
     quote: str
     citation_key: str | None = None
     source_path: str | None = None
+    line: int = 0
+    detail: str = ""
 
 
 def verify_quote(
@@ -81,7 +96,11 @@ def verify_quote(
     page_text = "\n".join(row["text"] for row in rows)
     if quote in page_text:
         return result("exact")
-    passages = [part for part in _OMISSION_RE.split(_fold_quote_text(quote)) if part]
+    folded_quote = _fold_quote_text(quote)
+    if folded_quote in _fold_quote_text(page_text):
+        return result("normalised")
+    # The pattern is slower than the comparison above, which settles most quotations.
+    passages = [part for part in _OMISSION_RE.split(folded_quote) if part]
     pattern = ".*?".join(map(_passage_pattern, passages))
     folded_page = _fold_quote_text(_LINE_END_HYPHEN_RE.sub(_BREAK, page_text))
     if passages and re.search(pattern, folded_page, re.DOTALL):
@@ -122,6 +141,7 @@ class CitationIssue:
     key: str
     kind: str
     detail: str
+    line: int = 0
 
 
 @dataclass
@@ -131,6 +151,7 @@ class ReportVerification:
     citation_issues: list[CitationIssue] = field(default_factory=list)
     quote_results: list[QuoteVerification] = field(default_factory=list)
     source_link_issues: list[str] = field(default_factory=list)
+    source_rows: dict[str, sqlite3.Row] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -142,12 +163,12 @@ class ReportVerification:
 
 
 def _parse_definitions(
-    lines: list[str],
+    lines: list[tuple[int, str]],
 ) -> tuple[dict[str, ReferenceDefinition], list[CitationIssue], set[str]]:
     out: dict[str, ReferenceDefinition] = {}
     issues: list[CitationIssue] = []
     invalid_keys: set[str] = set()
-    for line in lines:
+    for number, line in lines:
         like = _DEFINITION_LIKE_RE.match(line)
         if not like:
             continue
@@ -159,6 +180,7 @@ def _parse_definitions(
                     key,
                     "malformed-page",
                     "reference definition must end with #page=<positive integer>",
+                    number,
                 )
             )
             invalid_keys.add(key)
@@ -172,7 +194,7 @@ def _parse_definitions(
                 else "ambiguous-definition"
             )
             issues.append(
-                CitationIssue(key, kind, "duplicate reference definition label")
+                CitationIssue(key, kind, "duplicate reference definition label", number)
             )
             invalid_keys.add(key)
             continue
@@ -180,11 +202,238 @@ def _parse_definitions(
     return out, issues, invalid_keys
 
 
-def _row_for_definition(conn, defn: ReferenceDefinition, report_path: Path, root: Path):
-    source_path = normalise_source_path(
-        root, defn.path, base=report_path.resolve().parent
-    )
-    return source_row_for_path(conn, source_path)
+def is_remote(path: str) -> bool:
+    return "://" in path
+
+
+def _resolve_page(
+    conn, path: str, page: int, base: Path, root: Path
+) -> tuple[sqlite3.Row | None, str, str]:
+    """Return the source row of a cited page, or None with an issue kind and detail.
+
+    The row is also returned for a page that is not indexed.
+    """
+    if page <= 0:
+        return None, "bad-page", "page must be positive"
+    # Markdown destinations are usually percent-encoded, but a file name may hold a %.
+    for candidate in (path, unquote(path)):
+        try:
+            source_path = normalise_source_path(root, candidate, base=base)
+        except PathAuthorityError as exc:
+            return None, "path-outside-root", str(exc)
+        if source_row := source_row_for_path(conn, source_path):
+            break
+    else:
+        return None, "unindexed-path", f"{path} is not indexed"
+    page_row = conn.execute(
+        "SELECT physical_page FROM pages WHERE source_pk = ? AND physical_page = ?",
+        (source_row["source_pk"], page),
+    ).fetchone()
+    if page_row is None:
+        detail = f"page {page} is not indexed for {source_row['path']}"
+        return source_row, "page-not-indexed", detail
+    return source_row, "", ""
+
+
+@dataclass(frozen=True)
+class _Source:
+    """A source stated for a quotation.
+
+    ``page`` is None for a source that is not a page of a local file, and 0 for
+    a label without a reference definition.
+    """
+
+    key: str | None = None
+    path: str = ""
+    page: int | None = None
+
+
+def split_quotations(text: str, sources: list) -> list[tuple[str, int, list]]:
+    """Split a quote block into quotations, their offsets, and their own sources.
+
+    ``text`` holds one ``SOURCE_MARK`` for each item of ``sources``. A block that
+    opens with a quotation mark holds one quotation for each outermost pair of
+    marks, and each belongs to the sources stated next after it. Any other block,
+    or one whose marks do not pair up, is a single quotation.
+    """
+    spans: list[tuple[int, int]] = []
+    depth = start = 0
+    for match in re.finditer(r'["\u201c\u201d]', text):
+        index = match.start()
+        before, after = text[:index][-1:], text[index + 1 :][:1]
+        opens = match.group() == "\u201c" or (
+            match.group() == '"'
+            and (not before or before in " \n\t([\u2018'\u2014\u2013-")
+            and bool(after.strip())
+        )
+        if opens:
+            start = start if depth else index + 1
+            depth += 1
+        elif depth:
+            depth -= 1
+            if not depth:
+                spans.append((start, index))
+        else:
+            spans = []
+            break
+    if depth or not spans or text[: spans[0][0] - 1].strip():
+        quote = re.sub(rf"\s*[(\[]?{SOURCE_MARK}[)\]]?", "", text).strip()
+        return [(quote.removeprefix('"').removesuffix('"'), 0, sources)]
+    # The sources stated between each quotation and the next one.
+    groups = []
+    for index, (_, end) in enumerate(spans):
+        gap_end = spans[index + 1][0] if index + 1 < len(spans) else len(text)
+        first = text.count(SOURCE_MARK, 0, end)
+        groups.append(sources[first : first + text.count(SOURCE_MARK, end, gap_end)])
+    return [
+        (
+            text[start:end].replace(SOURCE_MARK, ""),
+            start,
+            next(filter(None, groups[index:]), None)
+            or next(filter(None, reversed(groups[:index])), []),
+        )
+        for index, (start, end) in enumerate(spans)
+    ]
+
+
+def opens_with_quote_mark(text: str) -> bool:
+    return text.lstrip()[:1] in {'"', "\u201c"}
+
+
+def _sources_in(text: str, defined: dict[str, _Source]) -> list[_Source]:
+    sources = []
+    for match in _SOURCE_RE.finditer(text):
+        if key := match.group("key"):
+            sources.append(defined.get(key, _Source(key, page=0)))
+            continue
+        parsed = parse_source_link_destination(match.group("destination") or "")
+        if parsed is None or is_remote(parsed[0]):
+            sources.append(_Source())
+        else:
+            sources.append(_Source(None, *parsed))
+    return sources
+
+
+def verify_markdown(
+    conn, lines: Iterable[tuple[int, str]], base: Path, root: Path
+) -> ReportVerification:
+    """Verify the citations and blockquotes in numbered lines of Markdown.
+
+    A quotation must occur on every page cited after it in its own blockquote. If
+    there is none, it takes the only page cited in the paragraph or list item
+    before the blockquote. A block that is neither cited nor in quotation marks,
+    or that states another kind of source, gets the status ``skipped``.
+    """
+    prose = _prose_lines(lines)
+    definitions, parse_issues, invalid_definition_keys = _parse_definitions(prose)
+    result = ReportVerification(definitions=definitions)
+    result.citation_issues.extend(parse_issues)
+    first_use: dict[str, int] = {}
+    for number, line in prose:
+        for match in _CITATION_RE.finditer(line):
+            first_use.setdefault(match.group("key"), number)
+    result.citation_keys_used = set(first_use)
+    defined = {issue.key: _Source(issue.key) for issue in parse_issues}
+    for key, definition in definitions.items():
+        defined[key] = (
+            _Source(key)
+            if is_remote(definition.path)
+            else _Source(key, definition.path, definition.page)
+        )
+    problems = {issue.key: issue.detail for issue in parse_issues}
+    for key in sorted(first_use.keys() - invalid_definition_keys):
+        if definition := definitions.get(key):
+            row, kind, detail = _resolve_page(
+                conn, definition.path, definition.page, base, root
+            )
+        else:
+            row, kind = None, "missing-definition"
+            detail = "no reference definition found"
+        if row is not None:
+            result.source_rows[key] = row
+        if kind:
+            result.citation_issues.append(
+                CitationIssue(key, kind, detail, first_use[key])
+            )
+            problems[key] = detail
+
+    def check(
+        quote: str, line: int, marked: bool, own: list[_Source], before: list[_Source]
+    ) -> QuoteVerification:
+        def failed(detail: str, key: str | None = None) -> QuoteVerification:
+            return QuoteVerification(
+                "structural-error", 0, quote, key, line=line, detail=detail
+            )
+
+        sources = own or before
+        cited = list(dict.fromkeys(s for s in sources if s.page is not None))
+        if not marked:
+            # Prose such as m[i][j] looks like a citation with an undefined label.
+            cited = [source for source in cited if source.page]
+        if not cited:
+            if sources or not marked:
+                return QuoteVerification("skipped", 0, quote, line=line)
+            return failed("the quotation cites no PDF page")
+        if not quote.strip():
+            return failed("the quotation is empty")
+        results, broken = [], []
+        for source in cited:
+            if source.key is not None:
+                row = result.source_rows.get(source.key)
+                problem = problems.get(source.key, "")
+            else:
+                row, _, problem = _resolve_page(
+                    conn, source.path, source.page or 0, base, root
+                )
+            if row is None or problem:
+                label = f"[{source.key}] " if source.key else ""
+                broken.append(failed(label + problem, source.key))
+            else:
+                checked = verify_quote(conn, row["path"], source.page or 0, quote)
+                results.append(replace(checked, citation_key=source.key, line=line))
+        if not own and len(results) > 1:
+            return failed("the text before the quotation cites more than one page")
+        if broken and (own or not results):
+            return broken[0]
+        unverified = [r for r in results if r.status not in {"exact", "normalised"}]
+        return (unverified or results)[0]
+
+    paragraph: list[_Source] = []
+    paragraph_break_pending = False
+    index = 0
+    while index < len(prose):
+        _, line = prose[index]
+        if _BLOCKQUOTE_RE.match(line):
+            first = index
+            parts = []
+            while index < len(prose) and (
+                match := _BLOCKQUOTE_RE.match(prose[index][1])
+            ):
+                parts.append(match.group("quote"))
+                index += 1
+            text = "\n".join(parts).strip()
+            sources = _sources_in(text, defined)
+            text = _SOURCE_RE.sub(SOURCE_MARK, text)
+            for quote, offset, own in split_quotations(text, sources):
+                number = prose[first + text.count("\n", 0, offset)][0]
+                marked = opens_with_quote_mark(text)
+                result.quote_results.append(
+                    check(quote, number, marked, own, paragraph)
+                )
+            continue
+        index += 1
+        if line.strip() == "":
+            paragraph_break_pending = True
+            continue
+        cited = [s for s in _sources_in(line, defined) if s.page is not None]
+        if _HEADING_OR_RULE_RE.match(line):
+            paragraph = []
+        elif paragraph_break_pending or _LIST_ITEM_RE.match(line):
+            paragraph = cited
+        else:
+            paragraph = paragraph + cited
+        paragraph_break_pending = False
+    return result
 
 
 def verify_report(
@@ -197,110 +446,20 @@ def verify_report(
 ) -> ReportVerification:
     report_path = Path(report_path)
     root = Path(root).resolve()
-    lines = _prose_lines(report_path.read_text(encoding="utf-8").splitlines())
-    definitions, parse_issues, invalid_definition_keys = _parse_definitions(lines)
-    result = ReportVerification(definitions=definitions)
-    result.citation_issues.extend(parse_issues)
-    for line in lines:
-        for match in _CITATION_RE.finditer(line):
-            result.citation_keys_used.add(match.group("key"))
-    # Citations whose source and page resolve, and their source rows.
-    viable: dict[str, tuple[sqlite3.Row, ReferenceDefinition]] = {}
-    source_rows: dict[str, sqlite3.Row] = {}
-    for key in sorted(result.citation_keys_used):
-        definition = result.definitions.get(key)
-        if key in invalid_definition_keys:
-            continue
-        if definition is None:
-            result.citation_issues.append(
-                CitationIssue(
-                    key, "missing-definition", "no reference definition found"
-                )
-            )
-            continue
-        if definition.page <= 0:
-            result.citation_issues.append(
-                CitationIssue(key, "bad-page", "page must be positive")
-            )
-            continue
-        try:
-            source_row = _row_for_definition(conn, definition, report_path, root)
-        except PathAuthorityError as exc:
-            result.citation_issues.append(
-                CitationIssue(key, "path-outside-root", str(exc))
-            )
-            continue
-        if source_row is None:
-            result.citation_issues.append(
-                CitationIssue(
-                    key, "unindexed-path", f"{definition.path} is not indexed"
-                )
-            )
-            continue
-        source_rows[key] = source_row
-        page_row = conn.execute(
-            "SELECT physical_page FROM pages WHERE source_pk = ? AND physical_page = ?",
-            (source_row["source_pk"], definition.page),
-        ).fetchone()
-        if page_row is None:
-            result.citation_issues.append(
-                CitationIssue(
-                    key,
-                    "page-not-indexed",
-                    f"page {definition.page} is not indexed for {source_row['path']}",
-                )
-            )
-            continue
-        viable[key] = (source_row, definition)
-    paragraph_keys: list[str] = []
-    paragraph_break_pending = False
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        quote_match = _BLOCKQUOTE_RE.match(line)
-        if quote_match:
-            quote_parts = [quote_match.group("quote")]
-            while index + 1 < len(lines) and (
-                next_match := _BLOCKQUOTE_RE.match(lines[index + 1])
-            ):
-                index += 1
-                quote_parts.append(next_match.group("quote"))
-            quote_parts[0] = quote_parts[0].lstrip()
-            quote_parts[-1] = quote_parts[-1].rstrip()
-            quote_parts[0] = quote_parts[0].removeprefix('"')
-            quote_parts[-1] = quote_parts[-1].removesuffix('"')
-            quote = "\n".join(quote_parts)
-            keys = [key for key in dict.fromkeys(paragraph_keys) if key in viable]
-            if not quote.strip() or len(keys) != 1:
-                result.quote_results.append(
-                    QuoteVerification("structural-error", 0, quote)
-                )
-            else:
-                source_row, definition = viable[keys[0]]
-                checked = verify_quote(conn, source_row["path"], definition.page, quote)
-                result.quote_results.append(replace(checked, citation_key=keys[0]))
-            index += 1
-            continue
-        if line.strip() == "":
-            paragraph_break_pending = True
-            index += 1
-            continue
-        citations = [m.group("key") for m in _CITATION_RE.finditer(line)]
-        if re.match(
-            r"^\s{0,3}(?:#{1,6}\s|[-*_](?:\s*[-*_]){2,}\s*$|(?:[-+*]|\d+[.)])\s+)", line
-        ):
-            paragraph_keys = []
-        elif paragraph_break_pending:
-            paragraph_keys = citations
-        else:
-            paragraph_keys.extend(citations)
-        paragraph_break_pending = False
-        index += 1
+    lines = enumerate(report_path.read_text(encoding="utf-8").splitlines(), start=1)
+    result = verify_markdown(conn, lines, report_path.resolve().parent, root)
+    # Every blockquote of an evidence report must be a verified quotation.
+    result.quote_results = [
+        replace(quote, status="structural-error")
+        if quote.status == "skipped"
+        else quote
+        for quote in result.quote_results
+    ]
     if source_links_path is not None:
         registry_root = Path(source_links_root or root).resolve()
         registry, registry_issues = load_source_links(source_links_path, registry_root)
         result.source_link_issues.extend(registry_issues)
-        for source_row in source_rows.values():
+        for source_row in result.source_rows.values():
             source_abs = (root / source_row["path"]).resolve()
             entries = registry.get(source_abs, [])
             if not entries:
@@ -320,14 +479,14 @@ def verify_report(
     return result
 
 
-def _prose_lines(lines: list[str]) -> list[str]:
+def _prose_lines(lines: Iterable[tuple[int, str]]) -> list[tuple[int, str]]:
     """Remove non-prose regions before citation and quote scanning."""
-    output: list[str] = []
+    output: list[tuple[int, str]] = []
     fenced = False
     fence_marker = ""
     fence_length = 0
     in_comment = False
-    for raw in lines:
+    for number, raw in lines:
         line = raw
         fence = _FENCE_RE.match(line)
         if fenced:
@@ -362,5 +521,5 @@ def _prose_lines(lines: list[str]) -> list[str]:
                     in_comment = True
                     break
                 line = line[:start] + line[end + 3 :]
-        output.append(_CODE_SPAN_RE.sub("", line))
+        output.append((number, _CODE_SPAN_RE.sub(_CODE_SPAN, line)))
     return output

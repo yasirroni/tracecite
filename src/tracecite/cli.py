@@ -14,6 +14,8 @@ DEFAULT_LIMIT = 10
 DEFAULT_FTS_LIMIT = 50
 DEFAULT_VECTOR_LIMIT = 50
 
+VERIFY_EXTENSIONS = ("md", "tex", "py")
+
 LIMIT_HELP = "Number of results to return (default: %(default)s)."
 FTS_LIMIT_HELP = "Full-text candidates ranked before fusion (default: %(default)s)."
 VECTOR_LIMIT_HELP = "Vector candidates ranked before fusion (default: %(default)s)."
@@ -106,7 +108,7 @@ def _add_evidence_parsers(
     extract_parser.add_argument("--output-dir", type=Path, required=True)
 
     verify_parser = subparsers.add_parser(
-        "verify", help="Verify quotes or Markdown reports."
+        "verify", help="Verify quotes, files, or Markdown reports."
     )
     verify_subparsers = verify_parser.add_subparsers(
         dest="verify_command", required=True
@@ -127,6 +129,42 @@ def _add_evidence_parsers(
     report_parser.add_argument("report_path", type=Path)
     report_parser.add_argument("--source-links", type=Path, default=None)
     report_parser.add_argument("--source-links-root", type=Path, default=None)
+
+    files_parser = verify_subparsers.add_parser(
+        "files",
+        help="Verify the quotations in Markdown, LaTeX, and Jupytext files.",
+        description="Verify the quotations in Markdown, LaTeX, and Jupytext "
+        "percent-format files. Exits 0 when every checked quotation passes, 1 when "
+        "one fails, and 2 on a usage or database error.",
+    )
+    _add_evidence_common_args(files_parser, "cmd_verify_files")
+    files_parser.add_argument(
+        "paths", nargs="+", type=Path, help="Files, or directories to search."
+    )
+    files_parser.add_argument(
+        "--ext",
+        type=lambda value: value.split(","),
+        default=VERIFY_EXTENSIONS,
+        help=f"Extensions to check (default: {','.join(VERIFY_EXTENSIONS)}).",
+    )
+    files_parser.add_argument(
+        "--bib",
+        dest="bib_paths",
+        action="append",
+        type=Path,
+        default=[],
+        help="BibTeX file whose file fields name the cited PDFs (repeatable).",
+    )
+    output = files_parser.add_mutually_exclusive_group()
+    output.add_argument(
+        "-q", "--quiet", action="store_true", help="Print only the failures."
+    )
+    output.add_argument(
+        "-v", "--verbose", action="store_true", help="Print every quotation."
+    )
+    output.add_argument(
+        "--json", action="store_true", help="Print every quotation as JSON."
+    )
 
     prune_parser = subparsers.add_parser(
         "prune",

@@ -327,8 +327,19 @@ _DEF_A = "[A]: ../sources/AEMO_2026_ISP.pdf#page=65\n"
         # Empty and whitespace-only quotes.
         f'Evidence [source][A].\n\n> ""\n\n{_DEF_A}',
         f'Evidence [source][A].\n\n> "   "\n\n{_DEF_A}',
+        # A report holds no blockquote other than quotations.
+        "> **Note:** a callout.\n",
     ],
-    ids=["paragraph", "heading", "list", "rule", "two-groups", "empty", "blank"],
+    ids=[
+        "paragraph",
+        "heading",
+        "list",
+        "rule",
+        "two-groups",
+        "empty",
+        "blank",
+        "callout",
+    ],
 )
 def test_unbound_or_empty_quotes_fail_structurally(
     body, corpus_dir, manifest_path, database_path, make_embedder, tmp_path
