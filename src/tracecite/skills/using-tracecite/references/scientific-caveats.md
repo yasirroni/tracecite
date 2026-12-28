@@ -34,6 +34,6 @@ Never change the words of a source to make a check pass.
 
 ## Source and claim
 
-- Check the edition in `source_path`. If only one of two editions with the same file name is indexed, a LaTeX key for the other edition passes against it.
+- Check the edition in `source_path`. If only one of two editions with the same file name is indexed, a LaTeX key for the other edition is checked against it, and passes if the words are there.
 - Check that the scenario, region, period, and unit of the quoted sentence are those of the claim. They often stand on a neighbouring page or in a table note.
 - Paraphrases, inline quotations, and `skipped` blocks are never checked. Compare them with the page yourself.

@@ -10,7 +10,7 @@ tracecite verify files notes/ docs/page.py --config <config-path>
 > "Exact quotation." ([p. 61](sources/report.pdf#page=61))
 ```
 
-- A quotation is a blockquote. Its citation is an inline link or a reference label to a local `<path>#page=<N>`, percent-encoded or not.
+- A quotation is a blockquote. Its citation is an inline link or a reference label to a local `<path>#page=<N>`, percent-encoded or not. `<path>` is relative to the folder of the file that holds the link, not to the source root.
 - A quotation must occur on every page cited after it in its own blockquote. If there is none, it takes the only page cited in the paragraph or list item before the blockquote.
 - A blockquote can hold several quotations, each with its own citation.
 - A reference label that names an unindexed page fails even without a quotation.
