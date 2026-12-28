@@ -5,10 +5,11 @@ from __future__ import annotations
 import os
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from .paths import file_sha256
 from .verify import (
     SOURCE_MARK,
     CitationIssue,
@@ -52,7 +53,9 @@ _TEX_TEXT = [
 
 _BIB_ENTRY_RE = re.compile(r"^\s*@\w+\s*\{\s*(?P<key>[^\s,]+)\s*,", re.MULTILINE)
 _BIB_FILE_RE = re.compile(r"^\s*file\s*=\s*(?P<value>.*)$", re.MULTILINE)
-_PDF_NAME_RE = re.compile(r"[^/\\:;{}\"]+\.pdf\b", re.IGNORECASE)
+_PDF_FILE_RE = re.compile(r"[^:;{}\"]+\.pdf\b", re.IGNORECASE)
+
+_Library = Callable[[str], tuple[list[str], str]]
 
 
 @dataclass
@@ -202,7 +205,7 @@ def _tex_text(tex: str) -> tuple[str, list[_TexCitation]]:
 
 
 def _verify_tex_quote(
-    conn, quote: _TexQuote, library: dict[str, list[str]] | None, path: Path
+    conn, quote: _TexQuote, library: _Library | None, path: Path
 ) -> QuoteVerification:
     def failed(detail: str, key: str | None = None, page: int = 0):
         return QuoteVerification(
@@ -223,13 +226,11 @@ def _verify_tex_quote(
         return failed("the citation gives no page", citation.key)
     if library is None:
         raise ValueError(f"{path}:{quote.line} cites a BibTeX key; pass --bib <file>")
-    if citation.key not in library:
-        return failed("the key is not in the --bib files", citation.key, citation.first)
-    if not library[citation.key]:
-        detail = "no PDF in the file field of the key is indexed"
-        return failed(detail, citation.key, citation.first)
+    sources, problem = library(citation.key)
+    if problem:
+        return failed(problem, citation.key, citation.first)
     results = []
-    for source_path in library[citation.key]:
+    for source_path in sources:
         printing = _pages_printing(conn, source_path, citation.first)
         span = citation.last - citation.first
         for start in [citation.first, *printing]:
@@ -254,40 +255,67 @@ def _verify_tex_quote(
 def _pages_printing(conn, source_path: str, number: int) -> list[int]:
     """Return the PDF pages of a source that print ``number`` as their page number.
 
-    A printed page number stands on a line of its own, or starts or ends the
-    first or last line of the page.
+    A page number starts or ends the first or last line of a page. If no page
+    prints the number there, one that has it on a line of its own counts, because
+    the PDF text can put other lines after the page number.
     """
-    pages = []
+    at_edge, alone = [], []
     for page, text in conn.execute(
         "SELECT physical_page, text FROM pages JOIN sources USING (source_pk) "
         "WHERE path = ? ORDER BY physical_page",
         (source_path,),
     ):
         lines = [line.split() for line in text.splitlines() if line.strip()]
-        if [str(number)] in lines or any(
-            str(number) in (line[0], line[-1]) for line in lines[:1] + lines[-1:]
-        ):
-            pages.append(page)
-    return pages
+        if any(str(number) in (line[0], line[-1]) for line in lines[:1] + lines[-1:]):
+            at_edge.append(page)
+        elif [str(number)] in lines:
+            alone.append(page)
+    return at_edge or alone
 
 
-def _load_library(conn, bib_paths: Sequence[Path]) -> dict[str, list[str]]:
-    """Map each BibTeX key to the indexed PDFs named in its ``file`` field.
+def _load_library(conn, bib_paths: Sequence[Path]) -> _Library:
+    """Return a function that finds the indexed PDFs of a BibTeX key.
 
-    A PDF is matched by file name, because a reference manager exports paths
-    that differ from the indexed copies.
+    A PDF in the ``file`` field is matched by file name, because a reference
+    manager exports paths that differ from the indexed copies. The function
+    returns the source paths, or none and the reason.
     """
     indexed = defaultdict(list)
-    for (path,) in conn.execute("SELECT path FROM sources WHERE source_type = 'pdf'"):
-        indexed[path.rsplit("/", 1)[-1]].append(path)
-    library: dict[str, list[str]] = {}
+    for path, sha256 in conn.execute(
+        "SELECT path, sha256 FROM sources WHERE source_type = 'pdf'"
+    ):
+        indexed[path.rsplit("/", 1)[-1]].append((path, sha256))
+    attached: dict[str, list[Path]] = {}
     for bib_path in bib_paths:
         text = Path(bib_path).read_text(encoding="utf-8")
         entries = list(_BIB_ENTRY_RE.finditer(text))
         ends = [entry.start() for entry in entries[1:]] + [len(text)]
         for entry, end in zip(entries, ends, strict=True):
-            sources = library.setdefault(entry.group("key"), [])
-            for attached in _BIB_FILE_RE.finditer(text, entry.end(), end):
-                for name in _PDF_NAME_RE.findall(attached.group("value")):
-                    sources.extend(indexed.get(name.strip(), []))
-    return library
+            files = attached.setdefault(entry.group("key"), [])
+            for field_match in _BIB_FILE_RE.finditer(text, entry.end(), end):
+                for name in _PDF_FILE_RE.findall(field_match.group("value")):
+                    files.append(Path(bib_path).parent / name.strip())
+
+    def find(key: str) -> tuple[list[str], str]:
+        if key not in attached:
+            return [], "the key is not in the --bib files"
+        sources = []
+        for file in attached[key]:
+            copies = indexed.get(file.name, [])
+            if len({sha256 for _, sha256 in copies}) > 1:
+                # Editions of a report can share a file name, so compare the content.
+                cited = file_sha256(file) if file.is_file() else None
+                same = [copy for copy in copies if copy[1] == cited]
+                if not same:
+                    names = ", ".join(path for path, _ in copies)
+                    return (
+                        [],
+                        f"different indexed PDFs have the name of {file}: {names}",
+                    )
+                copies = same
+            sources.extend(path for path, _ in copies)
+        if not sources:
+            return [], "no PDF in the file field of the key is indexed"
+        return sources, ""
+
+    return find

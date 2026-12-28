@@ -11,13 +11,15 @@ from conftest import insert_source
 
 from tracecite.cli import main
 from tracecite.evidence import schema
+from tracecite.evidence.paths import file_sha256
 
 # Page 3 prints the page number 1, as after two pages of front matter.
 REPORT = [
     "Contents",
     "Foreword",
     "Annual review 1\nStorage shifts energy from noon to evening.\nLosses are small.",
-    "Annual review 2\nStorage also provides reserve.",
+    # A chart prints 1 on a line of its own, and a credit follows the page number 7.
+    "Annual review 2\n1\nStorage also provides reserve.\n7\nPhoto credits",
 ]
 UPDATE = ["Storage shifts energy from noon to evening."]
 
@@ -86,6 +88,9 @@ DEFINITION = "[r]: pdf/Annual%20Report.pdf#page=3\n"
             [(1, "not-found", 1)],
         ),
         (f"> {QUOTE}\n", [(1, "structural-error", 0)]),
+        # Code or a link among the quoted words is part of the quotation.
+        (f'> "Storage `never` shifts energy" ({PAGE_3})\n', [(1, "not-found", 3)]),
+        (f"> Storage `never` shifts energy ({PAGE_3})\n", [(1, "not-found", 3)]),
         # A link to a PDF without a page cannot pass unseen.
         (f"> {QUOTE} ([p. 3](pdf/update.pdf))\n", [(1, "structural-error", 0)]),
         (
@@ -136,6 +141,8 @@ TEX_QUOTE = "``Storage shifts energy from noon to evening.''"
         (rf"{TEX_QUOTE} \cite[p.~1]{{review_2024}}", ("exact", 3)),
         (rf"{TEX_QUOTE} \citep[see][pp.~2--3]{{review_2024}}", ("exact", 2)),
         (rf"{TEX_QUOTE} \cite[p.~3]{{review_2024}}", ("exact", 3)),
+        (r"``Storage also provides'' \cite[p.~1]{review_2024}", ("not-found", 1)),
+        (r"``Storage also provides'' \cite[p.~7]{review_2024}", ("exact", 4)),
         (rf"{TEX_QUOTE} \cite[p.~2, Fig.~3]{{review_2024}}", ("not-found", 2)),
         (
             r"``\emph{Storage} shifts~energy'' % \cite{x}" + "\n"
@@ -162,6 +169,37 @@ def test_latex_quotations_resolve_through_bibtex(body, expected, workspace, caps
         encoding="utf-8",
     )
     assert check(capsys, "paper.tex", "--bib", "refs.bib") == [(4, *expected)]
+
+
+def test_latex_tells_editions_with_the_same_file_name_apart(workspace, capsys):
+    library = workspace / "library"
+    library.mkdir()
+    with closing(schema.connect(workspace / "evidence.sqlite")) as conn, conn:
+        for year in ("2024", "2026"):
+            file = library / year / "plan.pdf"
+            file.parent.mkdir()
+            file.write_text(year)
+            source_pk = insert_source(
+                conn, f"pdf/{year}/plan.pdf", sha256=file_sha256(file)
+            )
+            conn.execute(
+                "INSERT INTO pages (source_pk, physical_page, text, "
+                "extraction_method, extraction_status) VALUES (?, 1, ?, 'text', 'ok')",
+                (source_pk, f"The {year} plan."),
+            )
+    (library / "refs.bib").write_text(
+        "@report{plan_2024,\n  file = {2024/plan.pdf}\n}\n", encoding="utf-8"
+    )
+    (workspace / "paper.tex").write_text(
+        "\\begin{quote}``The 2024 plan'' \\cite[p.~1]{plan_2024}\\end{quote}\n"
+        "\\begin{quote}``The 2026 plan'' \\cite[p.~1]{plan_2024}\\end{quote}\n",
+        encoding="utf-8",
+    )
+    args = ("paper.tex", "--bib", "library/refs.bib")
+    assert check(capsys, *args) == [(1, "exact", 1), (2, "not-found", 1)]
+
+    (library / "2024/plan.pdf").unlink()
+    assert check(capsys, *args) == [(n, "structural-error", 1) for n in (1, 2)]
 
 
 def test_latex_citation_before_the_block_binds(workspace, capsys):

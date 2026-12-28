@@ -36,8 +36,9 @@ _SOFT_HYPHEN_RE = re.compile(r"\xad(?:[^\S\n]*\n\s*)?")
 _WORD_HYPHEN_RE = re.compile(r"((?<=\w)- ?(?=\w))")
 _BETWEEN_LETTERS_RE = re.compile(r"(?<=[^\W\d_])(?=[^\W\d_])")
 _OMISSION_RE = re.compile(r"\s*(?:\[(?:\.{3}|\u2026)\]|\.{3}|\u2026)\s*")
-# An omission replaces whole words, so neither end may cut one.
+# A quotation, and each passage beside an omission, holds whole words and numbers.
 _WORD_EDGE = r"(?!(?<=\w)\w)"
+_WORD_EDGE_RE = re.compile(_WORD_EDGE)
 _FENCE_RE = re.compile(r"^\s{0,3}(?P<marker>`{3,}|~{3,})(?P<suffix>.*)$")
 # A run of N backticks opens a code span that the next run of exactly N closes.
 _CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:.*?[^`])??\1(?!`)")
@@ -99,19 +100,31 @@ def verify_quote(
     if len(rows) != last_page - first_page + 1:
         return result("page-not-indexed")
     page_text = "\n".join(row["text"] for row in rows)
-    if quote in page_text:
+    if _contains(page_text, quote):
         return result("exact")
     folded_quote = _fold_quote_text(quote)
-    if folded_quote in _fold_quote_text(page_text):
+    if _contains(_fold_quote_text(page_text), folded_quote):
         return result("normalised")
     # The pattern is slower than the comparison above, which settles most quotations.
     passages = _OMISSION_RE.split(folded_quote)
     omitted = f"{_WORD_EDGE}.*?{_WORD_EDGE}"
-    pattern = omitted.join(map(_passage_pattern, passages))
+    pattern = _WORD_EDGE + omitted.join(map(_passage_pattern, passages)) + _WORD_EDGE
     folded_page = _fold_quote_text(_LINE_END_HYPHEN_RE.sub(_BREAK, page_text))
     if any(passages) and re.search(pattern, folded_page, re.DOTALL):
         return result("normalised")
     return result("not-found")
+
+
+def _contains(text: str, passage: str) -> bool:
+    """Find a passage whose ends do not cut a word or number of ``text``."""
+    start = text.find(passage)
+    while start >= 0:
+        if _WORD_EDGE_RE.match(text, start) and _WORD_EDGE_RE.match(
+            text, start + len(passage)
+        ):
+            return True
+        start = text.find(passage, start + 1)
+    return False
 
 
 def _fold_quote_text(text: str) -> str:
@@ -283,7 +296,7 @@ def split_quotations(text: str, sources: list) -> list[tuple[str, int, list]]:
             spans = []
             break
     if depth or not spans or text[: spans[0][0] - 1].strip():
-        quote = re.sub(rf"\s*[(\[]?{SOURCE_MARK}[)\]]?", "", text).strip()
+        quote = re.sub(rf"\s*[(\[]?{SOURCE_MARK}[)\]]?\W*$", "", text).strip()
         return [(quote.removeprefix('"').removesuffix('"'), 0, sources)]
     # The sources stated between each quotation and the next one.
     groups = []
@@ -293,7 +306,7 @@ def split_quotations(text: str, sources: list) -> list[tuple[str, int, list]]:
         groups.append(sources[first : first + text.count(SOURCE_MARK, end, gap_end)])
     return [
         (
-            text[start:end].replace(SOURCE_MARK, ""),
+            text[start:end],
             start,
             next(filter(None, groups[index:]), []),
         )
