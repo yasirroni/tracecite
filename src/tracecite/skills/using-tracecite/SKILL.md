@@ -1,6 +1,6 @@
 ---
 name: using-tracecite
-description: Use when local PDF, Markdown, or OOXML workbook sources must be synchronised into a TraceCite SQLite evidence database, searched lexically and semantically, inspected through source-specific locators, pruned, or diagnosed. PDF-only operations also support selected pages, assets, derivative PDFs, quotation checks, and report verification. Requires explicit runtime paths or a profile. Do not use for source capture, report prose, or public-link routing.
+description: Use when local PDF, Markdown, or OOXML workbook sources must be synchronised into a TraceCite SQLite evidence database, searched lexically and semantically, inspected by page, figure, or workbook cell, pruned, or diagnosed, or when quotations from indexed PDFs in Markdown (.md), LaTeX (.tex), or Jupytext (.py) files must be checked against the cited page. Requires explicit runtime paths or a profile. Do not use for source capture, report prose, or public-link routing.
 ---
 
 # Using TraceCite
@@ -28,27 +28,33 @@ Supported sources are `.pdf`, `.md`, `.xlsx`, and `.xlsm`. Legacy `.xls` is not 
    tracecite sync path/inside/root.pdf --root <dir> --manifest <manifest.toml> --database <db> --model-cache-dir <cache>
    ```
    Sync is incremental and idempotent. It never deletes a source: a missing or unselected source stays indexed until an explicit prune. `--full` reparses every source, `--reembed` regenerates embeddings, and `--no-assets` skips PDF renders. Status `aborted-source-changed` means a source changed during the sync; run it again.
-3. **Search, retrieve, and verify.**
+3. **Search and read pages.**
    ```bash
    tracecite search "later coal retirement" --database <db> --limit 20 [--lexical-only] [--source-type pdf]
    tracecite page path/to/source.pdf 63-66 --database <db> [--format json]
    tracecite extract-pages path/to/source.pdf 63-66 --output-dir <dir> --database <db>
-   tracecite verify quote path/to/source.pdf 65 "Exact quotation" --database <db>
-   tracecite verify files notes/ docs/page.py paper.tex --config <config-path> [--bib references.bib] [--ext md,tex,py] [-q | -v | --json]
-   tracecite verify report docs/reports/<report>.md --root <dir> --database <db> [--source-links docs/source-links.toml --source-links-root <dir>]
-   tracecite doctor --database <db>
    ```
    Search accepts FTS5 syntax: quoted phrases, `OR`, `NOT`, and prefixes such as `retire*`. Quote the shell argument. If FTS5 cannot parse the query (`de-rating`, `10%`, an unbalanced quote), lexical search matches every word instead and says so on stderr, so stdout stays valid JSON. `--lexical-only` skips loading the embedding model.
 4. **Turn results into evidence.**
    - Rank and `fused_score` find candidates; they are not proof. Check `source_path`, `source_type`, and `source_sha256` before you assume a hit is from the intended source or year. Narrow a mixed corpus with more specific wording or `--source-type`. A Markdown hit can locate a claim but is not external-source proof.
    - Read the full physical page with `tracecite page`. Read the neighbouring pages when the claim depends on a table, figure, footnote, or continuation. Selectors are `65`, `63-66`, `63-`, `-66`, comma-separated combinations, or `all` on its own; an omitted selector means page 1. Use `--format json` to get page renders and figure crops when layout matters.
    - Do not open the whole source PDF for a page-local question; use `all` only when you mean the whole source. Use `extract-pages` only when a tool needs PDF input, with an existing output directory outside the source root.
-   - Before you quote, run `verify quote` on the physical page. `exact` matches the retained text. `normalised` is acceptable only when the wording is exact after normalisation of whitespace, curly quotes, case, and line-end hyphens. `not-found` is not verification; never report it as verified. When sources conflict, keep the evidence from each and state the limitation.
-   - After you write or edit quotations in `.md`, `.tex`, or Jupytext `.py` files, run `verify files` on them. It prints one line when all pass and one line for each failure. Fix a failure by correcting the quotation or its page; `found on PDF p. N` names the page that holds it. Check that skipped blocks, which `-v` lists, are not PDF quotations.
+   - When sources conflict, keep the evidence from each and state the limitation.
    - Cite `<source-path>#page=<N>` with the physical page, which can differ from the printed page label. Use an official publisher URL when the documentation's public-link policy gives one; otherwise label the link as local.
    - For a workbook hit, check `locator.sheet` and `locator.exact_ranges` in the workbook. `locator.range` is a bounding rectangle and can include cells that did not contribute. `page`, `extract-pages`, `verify quote`, and PDF assets do not apply to workbooks.
-5. **Prune only on explicit request.** `tracecite prune ...` without `--apply` only previews; run it first. A normal prune needs a positive `[[source]]` or `[[include]]` selector and the source root (`--root` or the profile). Excludes only narrow the selection, and a selection with no matches is rejected. The plan covers unselected sources and selected sources whose files are gone. Use `--all` only when the user means to remove every source. Only `--apply` commits. Exit status `3` means the prune committed but file or compaction cleanup is incomplete.
-6. **Run `doctor`** after a bulk sync, a restore, or suspected corruption. Database, vector, asset, or hash issues block until resolved. `WARNING` lines about sources that changed or disappeared on disk are not integrity issues; the indexed text stays citable.
+5. **Check quotations.** Before you quote, run `verify quote` on the physical page. After you write or edit quotations in a file, run `verify files` on it.
+   ```bash
+   tracecite verify quote path/to/source.pdf 65 "Exact quotation" --database <db>
+   tracecite verify files notes/ docs/page.py --config <config-path> [--ext md,tex,py] [-q | -v | --json]
+   tracecite verify files paper.tex --bib references.bib --config <config-path>
+   tracecite verify report docs/reports/<report>.md --root <dir> --database <db> [--source-links docs/source-links.toml --source-links-root <dir>]
+   ```
+   - Only `exact` and `normalised` pass. Never report `not-found` as verified.
+   - Fix a failure by correcting the quotation or its page. `found on PDF p. N` names the page that holds it.
+   - Check that skipped blocks, which `-v` lists, are not PDF quotations.
+   - A pass shows only that the words are on the page. The check accepts `816 MW` where the page prints `3,816 MW`, `2°C` for `−2°C`, `10 mW` for `10 MW`, and a quotation that starts after "not" or omits it with `...`. Compare numbers, signs, units, and negations with the page yourself.
+6. **Prune only on explicit request.** `tracecite prune ...` without `--apply` only previews; run it first. A normal prune needs a positive `[[source]]` or `[[include]]` selector and the source root (`--root` or the profile). Excludes only narrow the selection, and a selection with no matches is rejected. The plan covers unselected sources and selected sources whose files are gone. Use `--all` only when the user means to remove every source. Only `--apply` commits. Exit status `3` means the prune committed but file or compaction cleanup is incomplete.
+7. **Run `doctor`** (`tracecite doctor --database <db>`) after a bulk sync, a restore, or suspected corruption. Database, vector, asset, or hash issues block until resolved. `WARNING` lines about sources that changed or disappeared on disk are not integrity issues; the indexed text stays citable.
 
 ## Rules
 
@@ -61,8 +67,14 @@ Supported sources are `.pdf`, `.md`, `.xlsx`, and `.xlsm`. Legacy `.xls` is not 
 
 Load a reference only when the task needs it:
 
-- `references/retrieval.md`: search fusion, result fields, and query recovery. Read it to interpret search output.
-- `references/pdf-and-assets.md`: page selection, `extract-pages`, quotation, file, and report verification, and assets.
-- `references/schema-and-migrations.md`: manifest format, evidence identity, and stored tables.
-- `references/synchronisation.md`: invalidation, renames, and the sync transaction. Read it when a sync result looks wrong.
-- `references/architecture.md`: module layout and design limits. Read it before you change TraceCite itself.
+| Task | Reference |
+|---|---|
+| Check quotations in `.md` or `.py` files, or verify a report | `references/quotations-in-markdown.md` |
+| Check quotations in `.tex` files | `references/quotations-in-latex.md` |
+| Quote numbers, tables, figures, or OCR pages, or decide whether a source supports a claim | `references/scientific-caveats.md` |
+| Explain a check result or exit status, or add a pre-commit hook | `references/quotation-checks.md` |
+| Interpret search output or recover a query | `references/retrieval.md` |
+| Select pages, use `extract-pages`, or find renders and crops | `references/pdf-and-assets.md` |
+| Write a manifest, or look up evidence identity and stored tables | `references/schema-and-migrations.md` |
+| Explain a sync result that looks wrong | `references/synchronisation.md` |
+| Change TraceCite itself, including its parsers | `references/architecture.md` |

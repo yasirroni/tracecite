@@ -50,6 +50,20 @@ vector_backend.py                   -- the only module that queries vec0 (schema
 - `commands.py` and `sync.py` reach vectors only through `SqliteVecBackend` (`upsert`, `delete`, `search`, `integrity_check`).
 - `pages` rows are the retained parser output. A chunker- or normalisation-only change rebuilds chunk units from `pages.layout_json` (`pdf.units_from_page_layout` for PDFs, `base.units_from_layout` for Markdown and workbooks) without reopening the source file.
 
+## PDF extraction
+
+`parsers/pdf.py` uses PyMuPDF. For each physical page, `page.get_text("blocks")` is filtered to text blocks and sorted into reading order by `round(y0, 1)`, then `round(x0, 1)`. Each block becomes one `ParsedChunkUnit` with the positional `logical_key` `page{NNNN}-block{NNN}`. A heading heuristic (`_looks_like_heading`: short, with no trailing sentence punctuation) sets `heading_path` for the body blocks that follow, until the next heading-like block.
+
+A page with fewer than 20 extracted characters is treated as scanned. It goes through PyMuPDF OCR first and then the Tesseract CLI, and `pages.extraction_method` records the stage that produced the text.
+
+The page `layout_json` stores every block's text, bbox, `heading_path`, and offsets, so a chunker- or normalisation-only change rebuilds the same units with `pdf.units_from_page_layout()` without reopening the PDF.
+
+`chunking.group_units()` merges adjacent units on the same `physical_page` while the chunk stays under `--max-chunk-chars` (default 1200). A new `heading_path` starts a new chunk once the chunk holds body text. Consecutive headings, including short lines the parser takes for headings, therefore join the section that follows, even when its first unit alone exceeds the budget. A chunk shorter than a sixth of the budget then takes in the following sections on the same page while it stays within the budget, and reports the heading path they share. A chunk of only digits, such as a lone page number, is dropped. PDF chunks never span two pages.
+
+## Markdown extraction
+
+`parsers/markdown.py` parses the `#` to `######` heading hierarchy and blank-line-separated paragraphs. A paragraph longer than `DEFAULT_MAX_UNIT_CHARS = 2400` is split on whitespace, so `chunking.group_units()` never splits a unit. The `logical_key` is `<heading-path>#<heading-occurrence>:p<paragraph-index>`, with a `:sub{n}` suffix for each part of a split paragraph, so it survives line shifts elsewhere in the document. A Markdown source gets one synthetic `pages` row (`physical_page = 1`) holding the full text and a `layout_json` unit list.
+
 ## Package rules
 
 - The CLI never infers a project checkout. Corpus commands take `--root`, `--manifest`, `--database`, and `--model-cache-dir`, or a named profile. Read-only commands need only the database and their path and page arguments. A host may supply defaults, but the package stays repository-neutral.
