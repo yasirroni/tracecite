@@ -42,7 +42,7 @@ _WORD_EDGE_RE = re.compile(_WORD_EDGE)
 _FENCE_RE = re.compile(r"^\s{0,3}(?P<marker>`{3,}|~{3,})(?P<suffix>.*)$")
 # A run of N backticks opens a code span that the next run of exactly N closes.
 _CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:.*?[^`])??\1(?!`)")
-_STRAIGHT_QUOTES = str.maketrans(
+_LOOK_ALIKES = str.maketrans(
     {
         "\u2018": "'",
         "\u2019": "'",
@@ -52,6 +52,9 @@ _STRAIGHT_QUOTES = str.maketrans(
         "\u201d": '"',
         "\u201e": '"',
         "\u201f": '"',
+        # PDFs often print the ordinal sign or the ring where an author types a degree.
+        "\u00ba": "\u00b0",
+        "\u02da": "\u00b0",
     }
 )
 
@@ -77,8 +80,8 @@ def verify_quote(
     break matches after normalisation. The result reports the first page, and
     ``page-not-indexed`` when any page in the range is not indexed.
 
-    ``normalised`` ignores differences in whitespace, curly quote marks, case,
-    and hyphens at line ends. A marked omission (``...`` or ``[...]``) may
+    ``normalised`` ignores differences in whitespace, curly quote marks, degree
+    signs, case, and hyphens at line ends. A marked omission (``...`` or ``[...]``) may
     stand for any whole words, but the passages around it must follow in order.
     """
     last_page = first_page if last_page is None else last_page
@@ -128,9 +131,9 @@ def _contains(text: str, passage: str) -> bool:
 
 
 def _fold_quote_text(text: str) -> str:
-    """Collapse whitespace, straighten curly quote marks, drop soft hyphens, fold case."""
+    """Collapse whitespace, unify look-alike marks, drop soft hyphens, and fold case."""
     text = normalise_text(_SOFT_HYPHEN_RE.sub("", text))
-    return text.translate(_STRAIGHT_QUOTES).casefold()
+    return text.translate(_LOOK_ALIKES).casefold()
 
 
 def _passage_pattern(passage: str) -> str:

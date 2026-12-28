@@ -68,7 +68,8 @@ def test_verify_quote_folds_quote_marks_and_case_but_not_words(
 ):
     build_markdown(
         corpus_dir / "notice.md",
-        "Operators must give two years\u2019 notice and \u201cconsult\u201d first.\n",
+        "Operators must give two years\u2019 notice and \u201cconsult\u201d first, "
+        "at 45\u00baF.\n",
     )
     write_manifest(manifest_path, {"notice.md": "notice.md"})
     sync_module.sync(corpus_dir, manifest_path, database_path, embedder=make_embedder())
@@ -80,6 +81,7 @@ def test_verify_quote_folds_quote_marks_and_case_but_not_words(
     assert status("two years\u2019 notice and \u201cconsult\u201d") == "exact"
     assert status('two years\' notice and "consult"') == "normalised"
     assert status("Two Years\u2019 Notice") == "normalised"
+    assert status("first, at 45\u00b0F") == "normalised"
     assert status("two months' notice") == "not-found"
 
 
