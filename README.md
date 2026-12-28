@@ -161,11 +161,51 @@ tracecite verify quote reports/example.pdf 4-5 "Exact quotation" --database evid
 ```
 
 - `exact`: the quotation occurs verbatim.
-- `normalised`: matches after collapsing whitespace, straightening curly quotes and apostrophes, and ignoring case.
+- `normalised`: matches after collapsing whitespace, straightening curly quotes and apostrophes, ignoring case, and joining words hyphenated at a line end. A marked omission (`...` or `[...]`) can stand for any text between two passages that both match, in order.
 - `not-found`: anything else, including one changed word.
 - `page-not-indexed` or `source-not-indexed`: the page range or the source is not in the database; these exit 2, other failures exit 1.
 
 Verification reads only the indexed text, so run `tracecite sync` after a file changes to check against the new version.
+
+`tracecite verify files` checks every quotation in Markdown (`.md`), LaTeX (`.tex`), and Jupytext percent-format (`.py`) files, or in directories of them:
+
+```sh
+tracecite verify files notes/ docs/page.py --config tracecite.toml
+tracecite verify files paper/main.tex --bib paper/references.bib --config tracecite.toml
+```
+
+It prints one line when every quotation passes, and otherwise one line for each failure:
+
+```text
+ok: 11/11 quotes verified (0 exact, 11 normalised, 0 skipped)
+```
+
+```text
+notes/review.md:12 not-found epri-p23 p.23: "a changed quotation" (found on PDF p. 24)
+failed: 1/11 quotes (10 passed, 1 failed, 0 skipped)
+```
+
+`--quiet` prints only failures, `--verbose` prints every quotation with its source, and `--json` prints the full result. The exit status is 0 when every checked quotation passes, 1 when one fails, and 2 on a usage or database error.
+
+A quotation is a block quote that states the PDF page it comes from:
+
+- In Markdown, and in the `# %% [markdown]` cells of a `.py` file, cite the page after the quotation (`> "Quotation" ([p. 4](reports/example.pdf#page=4))`) or in the paragraph or list item before it, with an inline link or a reference label.
+- In LaTeX, use a `quote` or `quotation` environment with a citation that gives the page, such as `\cite[p.~4]{key}`. The `file` field of the key in the `--bib` file names the PDF, which is matched to an indexed PDF by file name. `p. 4` is the page that prints the number 4, or the fourth page of the PDF; write `PDF p. 4` for the fourth page only.
+
+Block quotes with neither quotation marks nor a citation, and quotations from a web page or workbook, are counted as skipped.
+
+To check staged files with [pre-commit](https://pre-commit.com), add a local hook. It uses the database on your computer, so it does not suit a CI service without one:
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+      - id: tracecite-verify
+        name: verify quotations
+        entry: tracecite verify files --config tracecite.toml --bib references.bib
+        language: system
+        files: \.(md|tex|py)$
+```
 
 ### Install the agent skills
 

@@ -43,6 +43,7 @@ Use only the shipped commands:
 search
 page
 verify quote
+verify files
 verify report
 doctor
 ```

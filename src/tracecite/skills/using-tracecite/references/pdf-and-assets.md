@@ -27,16 +27,52 @@ Plain-text output for one page is the page text. Multiple pages are separated by
 `tracecite verify quote <source-path> <physical-page> <quote>` checks, in order:
 
 1. an exact substring match against `pages.text`;
-2. a normalised match that collapses all whitespace, straightens curly single and double quotes, and folds case, against the page text normalised the same way;
+2. a normalised match that collapses all whitespace, straightens curly single and double quotes, folds case, and drops soft hyphens, against the page text normalised the same way;
 3. otherwise `not-found`.
 
-A changed word never matches. An empty quotation is `structural-error`. A page outside the indexed pages is `page-not-indexed`, and an unindexed source is `source-not-indexed`; both exit with status `2`. Only `exact` and `normalised` exit with status `0`. The check ignores chunk boundaries, so a quotation can span two chunks.
+The normalised match also resolves two things the page text leaves open:
+
+- A hyphen at a line end matches a hyphen, or nothing between two letters. `uti-` + `lization` matches `utilization`, and `load-` + `shedding` matches `load-shedding`. A number range such as `10-` + `20` matches only with its hyphen.
+- A marked omission in the quotation (`...`, `…`, or `[...]`) stands for any text, but the passages around it must all occur, in order, on the cited pages.
+
+A changed word never matches. A footnote number that the PDF text attaches to a word (`Mackay244`) does not match the word alone, because the text does not show that it is a footnote. An empty quotation is `structural-error`. A page outside the indexed pages is `page-not-indexed`, and an unindexed source is `source-not-indexed`; both exit with status `2`. Only `exact` and `normalised` exit with status `0`. The check ignores chunk boundaries, so a quotation can span two chunks.
+
+## File verification
+
+`tracecite verify files <path>...` checks the quotations in `.md`, `.tex`, and Jupytext percent-format `.py` files, and in directories, which are searched for the `--ext` extensions except in hidden subdirectories. It never writes to them.
+
+| Output | All pass | Failure |
+|---|---|---|
+| default | one summary line | one line for each failure, and a summary line |
+| `-q` | nothing | one line for each failure |
+| `-v` | every quotation with its source, and a summary line | the same |
+| `--json` | every quotation, the counts, and `ok` | the same |
+
+Exit status `0` means that every checked quotation passed, `1` that a quotation or a cited page failed, and `2` a usage or database error, such as a missing database or a LaTeX citation without `--bib`.
+
+**Markdown and Jupytext.** A quotation must occur on every page cited after it in its own blockquote. If there is none, it takes the only page cited in the paragraph or list item before the blockquote. Citations are inline links or reference labels to a local `<path>#page=<N>`, percent-encoded or not. A blockquote can hold several quotations, each with its own citation. In a `.py` file, only the commented lines of `# %% [markdown]` cells are read. Reference labels that name an unindexed page fail even without a quotation.
+
+**LaTeX.** A quotation is a `quote` or `quotation` environment. Its citation (`\cite`, `\citep`, `\citet`, `\parencite`, `\textcite`, and similar) stands inside the environment, on the line of its `\end`, or in the paragraph before it, and names one key and a page. The PDF is the indexed source whose file name appears in the `file` field of the key in a `--bib` file (repeatable). `p.~N` is a page that prints `N` on a line of its own, or at the start or end of its first or last line, or PDF page `N`. `PDF p.~N` is only PDF page `N`. The result reports the PDF page. `\input` files are not followed; pass them as paths.
+
+**Status.** Beyond the quotation statuses, `structural-error` means that the quotation has no usable citation, and the message says why. `skipped` marks a block that is neither cited nor in quotation marks, such as a callout, or one whose source is not a local PDF page, such as a workbook or a web link. Skipped blocks do not fail, so read their number in the summary line.
+
+A local pre-commit hook can run the command on staged files, because it accepts files of any type and exits non-zero only on failure:
+
+```yaml
+- repo: local
+  hooks:
+    - id: tracecite-verify
+      name: verify quotations
+      entry: tracecite verify files --config tracecite.toml --bib references.bib
+      language: system
+      files: \.(md|tex|py)$
+```
 
 ## Report verification
 
 `tracecite verify report <report.md> --root <dir> --database <db>` reads Markdown reference definitions whose destinations hold a local path plus `#page=<PAGE>`, and inline citations (`[text][<label>]`). Labels are opaque. For every citation in the body it checks that a matching definition exists, that the definition's path resolves (relative to the report's directory) to an indexed source, and that the cited page is indexed.
 
-A blockquote line (`> "..."`) is checked only when its prose paragraph resolves to exactly one citation label. An ambiguous, missing, or empty quote association is a structural error. Each quote result gives the bound `citation_key` and resolved `source_path`, or `null` when no unique binding exists. Report verification never writes to the report.
+Blockquotes bind to their citations as in `verify files`, but a report may hold no other blockquotes: one that `verify files` would skip is a structural error here, as is an ambiguous, missing, or empty quote association. Each quote result gives the bound `citation_key` and resolved `source_path`, or `null` when no unique binding exists. Report verification never writes to the report.
 
 With `--source-links docs/source-links.toml`, report verification also confirms that every cited source path has exactly one schema-v3 registry entry keyed by `local_path`. It never edits the registry or the report. `routing-documentation-source-links` owns the registry schema: a `[[source]]` array of tables with `name`, `local_path`, `public_url`, and an optional opaque `metadata` table.
 

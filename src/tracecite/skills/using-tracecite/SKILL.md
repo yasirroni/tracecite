@@ -34,6 +34,7 @@ Supported sources are `.pdf`, `.md`, `.xlsx`, and `.xlsm`. Legacy `.xls` is not 
    tracecite page path/to/source.pdf 63-66 --database <db> [--format json]
    tracecite extract-pages path/to/source.pdf 63-66 --output-dir <dir> --database <db>
    tracecite verify quote path/to/source.pdf 65 "Exact quotation" --database <db>
+   tracecite verify files notes/ docs/page.py paper.tex --config <config-path> [--bib references.bib] [--ext md,tex,py] [-q | -v | --json]
    tracecite verify report docs/reports/<report>.md --root <dir> --database <db> [--source-links docs/source-links.toml --source-links-root <dir>]
    tracecite doctor --database <db>
    ```
@@ -42,7 +43,8 @@ Supported sources are `.pdf`, `.md`, `.xlsx`, and `.xlsm`. Legacy `.xls` is not 
    - Rank and `fused_score` find candidates; they are not proof. Check `source_path`, `source_type`, and `source_sha256` before you assume a hit is from the intended source or year. Narrow a mixed corpus with more specific wording or `--source-type`. A Markdown hit can locate a claim but is not external-source proof.
    - Read the full physical page with `tracecite page`. Read the neighbouring pages when the claim depends on a table, figure, footnote, or continuation. Selectors are `65`, `63-66`, `63-`, `-66`, comma-separated combinations, or `all` on its own; an omitted selector means page 1. Use `--format json` to get page renders and figure crops when layout matters.
    - Do not open the whole source PDF for a page-local question; use `all` only when you mean the whole source. Use `extract-pages` only when a tool needs PDF input, with an existing output directory outside the source root.
-   - Before you quote, run `verify quote` on the physical page. `exact` matches the retained text. `normalised` is acceptable only when the wording is exact after whitespace, curly-quote, and case normalisation. `not-found` is not verification; never report it as verified. When sources conflict, keep the evidence from each and state the limitation.
+   - Before you quote, run `verify quote` on the physical page. `exact` matches the retained text. `normalised` is acceptable only when the wording is exact after normalisation of whitespace, curly quotes, case, and line-end hyphens. `not-found` is not verification; never report it as verified. When sources conflict, keep the evidence from each and state the limitation.
+   - After you write or edit quotations in `.md`, `.tex`, or Jupytext `.py` files, run `verify files` on them. It prints one line when all pass and one line for each failure. Fix a failure by correcting the quotation or its page; `found on PDF p. N` names the page that holds it. Check that skipped blocks, which `-v` lists, are not PDF quotations.
    - Cite `<source-path>#page=<N>` with the physical page, which can differ from the printed page label. Use an official publisher URL when the documentation's public-link policy gives one; otherwise label the link as local.
    - For a workbook hit, check `locator.sheet` and `locator.exact_ranges` in the workbook. `locator.range` is a bounding rectangle and can include cells that did not contribute. `page`, `extract-pages`, `verify quote`, and PDF assets do not apply to workbooks.
 5. **Prune only on explicit request.** `tracecite prune ...` without `--apply` only previews; run it first. A normal prune needs a positive `[[source]]` or `[[include]]` selector and the source root (`--root` or the profile). Excludes only narrow the selection, and a selection with no matches is rejected. The plan covers unselected sources and selected sources whose files are gone. Use `--all` only when the user means to remove every source. Only `--apply` commits. Exit status `3` means the prune committed but file or compaction cleanup is incomplete.
@@ -60,7 +62,7 @@ Supported sources are `.pdf`, `.md`, `.xlsx`, and `.xlsm`. Legacy `.xls` is not 
 Load a reference only when the task needs it:
 
 - `references/retrieval.md`: search fusion, result fields, and query recovery. Read it to interpret search output.
-- `references/pdf-and-assets.md`: page selection, `extract-pages`, quotation and report verification statuses, and assets.
+- `references/pdf-and-assets.md`: page selection, `extract-pages`, quotation, file, and report verification, and assets.
 - `references/schema-and-migrations.md`: manifest format, evidence identity, and stored tables.
 - `references/synchronisation.md`: invalidation, renames, and the sync transaction. Read it when a sync result looks wrong.
 - `references/architecture.md`: module layout and design limits. Read it before you change TraceCite itself.

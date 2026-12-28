@@ -30,7 +30,8 @@ tracecite/
       page_output.py        # validated page and crop result payloads
       page_extraction.py    # selected-page derivative PDFs and manifests
       source_links.py       # schema-v3 source-link registry
-      verify.py             # verify quote, verify report
+      verify.py             # quotation matching, Markdown scanning, verify report
+      verify_files.py       # verify files: LaTeX, BibTeX, and Jupytext input
   tests/                    # pytest suite; fixtures in tests/fixtures/
 ```
 
