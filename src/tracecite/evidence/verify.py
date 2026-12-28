@@ -35,7 +35,11 @@ _LINE_END_HYPHEN_RE = re.compile(r"[-\xad](?<=\w.)[^\S\n]*\n\s*(?=\w)")
 _SOFT_HYPHEN_RE = re.compile(r"\xad(?:[^\S\n]*\n\s*)?")
 _WORD_HYPHEN_RE = re.compile(r"((?<=\w)- ?(?=\w))")
 _BETWEEN_LETTERS_RE = re.compile(r"(?<=[^\W\d_])(?=[^\W\d_])")
-_OMISSION_RE = re.compile(r"\s*(?:\[(?:\.{3}|\u2026)\]|\.{3,4}|\u2026)\s*")
+# Three dots, or four with the full stop of a sentence, spaced or not.
+_DOTS = r"(?:\.(?:\s?\.){2,3}|(?:\.\s?)?\u2026(?:\s?\.)?)"
+_OMISSION_RE = re.compile(rf"\s*(?:\[\s*{_DOTS}\s*\]|\(\s*{_DOTS}\s*\)|{_DOTS})\s*")
+# An omission replaces whole words, so neither end may cut a word or a number.
+_WORD_EDGE = r"(?!(?<=[^\W\d_])[^\W\d_])(?!(?<=\d)\d)"
 _FENCE_RE = re.compile(r"^\s{0,3}(?P<marker>`{3,}|~{3,})(?P<suffix>.*)$")
 # A run of N backticks opens a code span that the next run of exactly N closes.
 _CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:.*?[^`])??\1(?!`)")
@@ -76,7 +80,7 @@ def verify_quote(
 
     ``normalised`` ignores differences in whitespace, curly quote marks, case,
     and hyphens at line ends. A marked omission (``...`` or ``[...]``) may
-    stand for any text, but the passages around it must follow in order.
+    stand for any whole words, but the passages around it must follow in order.
     """
     last_page = first_page if last_page is None else last_page
 
@@ -103,10 +107,11 @@ def verify_quote(
     if folded_quote in _fold_quote_text(page_text):
         return result("normalised")
     # The pattern is slower than the comparison above, which settles most quotations.
-    passages = [part for part in _OMISSION_RE.split(folded_quote) if part]
-    pattern = ".*?".join(map(_passage_pattern, passages))
+    passages = _OMISSION_RE.split(folded_quote)
+    omitted = f"{_WORD_EDGE}.*?{_WORD_EDGE}"
+    pattern = omitted.join(map(_passage_pattern, passages))
     folded_page = _fold_quote_text(_LINE_END_HYPHEN_RE.sub(_BREAK, page_text))
-    if passages and re.search(pattern, folded_page, re.DOTALL):
+    if any(passages) and re.search(pattern, folded_page, re.DOTALL):
         return result("normalised")
     return result("not-found")
 

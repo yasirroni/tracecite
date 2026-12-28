@@ -41,9 +41,9 @@ _TEX_PDF_PAGE_RE = re.compile(rf"\bPDF\s+{_TEX_PAGE_RE.pattern}", re.IGNORECASE)
 _TEX_TEXT = [
     (re.compile(pattern), text)
     for pattern, text in (
+        (r"\\(?:l?dots|textellipsis)\b\s*", "\u2026"),
         (r"\\(?:emph|text[a-z]+)\s*(?=\{)", ""),
         (r"\\times\b\s*", "\u00d7"),
-        (r"\\l?dots\b\s*", "\u2026"),
         (r"~|\\[\\,;: ]", " "),
         (r"(?<!\\)[{}$]", ""),
         (r"\\([%&$#_{}])", r"\1"),

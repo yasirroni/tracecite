@@ -33,7 +33,7 @@ Plain-text output for one page is the page text. Multiple pages are separated by
 The normalised match also resolves two things the page text leaves open:
 
 - A hyphen at a line end matches a hyphen, or nothing between two letters. `uti-` + `lization` matches `utilization`, and `load-` + `shedding` matches `load-shedding`. A number range such as `10-` + `20` matches only with its hyphen.
-- A marked omission in the quotation (`...`, `…`, or `[...]`) stands for any text, but the passages around it must all occur, in order, on the cited pages.
+- A marked omission in the quotation stands for any whole words, but the passages around it must all occur, in order, on the cited pages. The marks are `...`, `. . .`, and `…`, alone or in brackets or parentheses, with an optional full stop, and `\ldots`, `\dots`, or `\textellipsis` in LaTeX. Read the omitted words yourself, because nothing checks that leaving them out keeps the meaning.
 
 A changed word never matches. A footnote number that the PDF text attaches to a word (`Mackay244`) does not match the word alone, because the text does not show that it is a footnote. An empty quotation is `structural-error`. A page outside the indexed pages is `page-not-indexed`, and an unindexed source is `source-not-indexed`; both exit with status `2`. Only `exact` and `normalised` exit with status `0`. The check ignores chunk boundaries, so a quotation can span two chunks.
 

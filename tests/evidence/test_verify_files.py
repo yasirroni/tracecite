@@ -146,6 +146,10 @@ TEX_QUOTE = "``Storage shifts energy from noon to evening.''"
             r"\cite[p.~1]{review_2024}",
             ("exact", 3),
         ),
+        (
+            r"``Storage \ldots{} noon~[\dots] evening'' \cite[1]{review_2024}",
+            ("normalised", 3),
+        ),
         (rf"{TEX_QUOTE} \cite{{review_2024}}", ("structural-error", 0)),
         (rf"{TEX_QUOTE} \cite[p.~1]{{missing}}", ("structural-error", 1)),
         (rf"{TEX_QUOTE} \cite[p.~1]{{unindexed_2024}}", ("structural-error", 1)),
