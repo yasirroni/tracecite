@@ -27,7 +27,7 @@ Plain-text output for one page is the page text. Multiple pages are separated by
 `tracecite verify quote <source-path> <physical-page> <quote>` checks, in order:
 
 1. an exact substring match against `pages.text`;
-2. a normalised match that collapses all whitespace, straightens curly single and double quotes, treats `º` and `˚` as `°`, folds case, and drops soft hyphens, against the page text normalised the same way;
+2. a normalised match that collapses all whitespace, straightens curly single and double quotes, treats `º` as `°`, folds case, and drops soft hyphens, against the page text normalised the same way;
 3. otherwise `not-found`.
 
 The normalised match also resolves two things the page text leaves open:

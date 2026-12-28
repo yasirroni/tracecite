@@ -42,7 +42,7 @@ _WORD_EDGE_RE = re.compile(_WORD_EDGE)
 _FENCE_RE = re.compile(r"^\s{0,3}(?P<marker>`{3,}|~{3,})(?P<suffix>.*)$")
 # A run of N backticks opens a code span that the next run of exactly N closes.
 _CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:.*?[^`])??\1(?!`)")
-_LOOK_ALIKES = str.maketrans(
+_STRAIGHT_QUOTES = str.maketrans(
     {
         "\u2018": "'",
         "\u2019": "'",
@@ -52,9 +52,6 @@ _LOOK_ALIKES = str.maketrans(
         "\u201d": '"',
         "\u201e": '"',
         "\u201f": '"',
-        # PDFs often print the ordinal sign or the ring where an author types a degree.
-        "\u00ba": "\u00b0",
-        "\u02da": "\u00b0",
     }
 )
 
@@ -133,7 +130,9 @@ def _contains(text: str, passage: str) -> bool:
 def _fold_quote_text(text: str) -> str:
     """Collapse whitespace, unify look-alike marks, drop soft hyphens, and fold case."""
     text = normalise_text(_SOFT_HYPHEN_RE.sub("", text))
-    return text.translate(_LOOK_ALIKES).casefold()
+    # Many PDFs print the ordinal sign where an author types a degree sign.
+    text = text.replace("\u00ba", "\u00b0")
+    return text.translate(_STRAIGHT_QUOTES).casefold()
 
 
 def _passage_pattern(passage: str) -> str:
