@@ -279,7 +279,7 @@ def _load_library(conn, bib_paths: Sequence[Path]) -> dict[str, list[str]]:
     """
     indexed = defaultdict(list)
     for (path,) in conn.execute("SELECT path FROM sources WHERE source_type = 'pdf'"):
-        indexed[_file_name(path)].append(path)
+        indexed[path.rsplit("/", 1)[-1]].append(path)
     library: dict[str, list[str]] = {}
     for bib_path in bib_paths:
         text = Path(bib_path).read_text(encoding="utf-8")
@@ -289,9 +289,5 @@ def _load_library(conn, bib_paths: Sequence[Path]) -> dict[str, list[str]]:
             sources = library.setdefault(entry.group("key"), [])
             for attached in _BIB_FILE_RE.finditer(text, entry.end(), end):
                 for name in _PDF_NAME_RE.findall(attached.group("value")):
-                    sources.extend(indexed.get(_file_name(name), []))
+                    sources.extend(indexed.get(name.strip(), []))
     return library
-
-
-def _file_name(path: str) -> str:
-    return path.rsplit("/", 1)[-1].strip()

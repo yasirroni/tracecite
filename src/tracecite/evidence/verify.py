@@ -170,12 +170,10 @@ class ReportVerification:
 
 def _parse_definitions(
     lines: list[tuple[int, str]],
-) -> tuple[
-    dict[str, ReferenceDefinition], list[CitationIssue], set[str], dict[str, _Source]
-]:
+) -> tuple[dict[str, ReferenceDefinition], list[CitationIssue], dict[str, _Source]]:
+    """Return the usable definitions, an issue for each other one, and every source."""
     out: dict[str, ReferenceDefinition] = {}
     issues: list[CitationIssue] = []
-    invalid_keys: set[str] = set()
     sources: dict[str, _Source] = {}
     for number, line in lines:
         like = _DEFINITION_LIKE_RE.match(line)
@@ -186,31 +184,21 @@ def _parse_definitions(
         sources.setdefault(key, _source_at(destination, key))
         parsed = parse_source_link_destination(destination)
         if parsed is None:
-            issues.append(
-                CitationIssue(
-                    key,
-                    "malformed-page",
-                    "reference definition must end with #page=<positive integer>",
-                    number,
-                )
-            )
-            invalid_keys.add(key)
-            continue
-        path, page = parsed
-        existing = out.get(key)
-        if existing is not None:
+            kind = "malformed-page"
+            detail = "reference definition must end with #page=<positive integer>"
+        elif existing := out.get(key):
             kind = (
                 "duplicate-definition"
-                if (existing.path, existing.page) == (path, page)
+                if (existing.path, existing.page) == parsed
                 else "ambiguous-definition"
             )
-            issues.append(
-                CitationIssue(key, kind, "duplicate reference definition label", number)
-            )
-            invalid_keys.add(key)
+            detail = "duplicate reference definition label"
+        else:
+            path, page = parsed
+            out[key] = ReferenceDefinition(key, page, path)
             continue
-        out[key] = ReferenceDefinition(key, page, path)
-    return out, issues, invalid_keys, sources
+        issues.append(CitationIssue(key, kind, detail, number))
+    return out, issues, sources
 
 
 def is_remote(path: str) -> bool:
@@ -307,8 +295,7 @@ def split_quotations(text: str, sources: list) -> list[tuple[str, int, list]]:
         (
             text[start:end].replace(SOURCE_MARK, ""),
             start,
-            next(filter(None, groups[index:]), None)
-            or next(filter(None, reversed(groups[:index])), []),
+            next(filter(None, groups[index:]), []),
         )
         for index, (start, end) in enumerate(spans)
     ]
@@ -323,8 +310,8 @@ def _sources_in(text: str, defined: dict[str, _Source]) -> list[_Source]:
     for match in _SOURCE_RE.finditer(text):
         if key := match.group("key"):
             sources.append(defined.get(key, _Source(key, page=0)))
-            continue
-        sources.append(_source_at(match.group("destination") or ""))
+        else:
+            sources.append(_source_at(match.group("destination") or ""))
     return sources
 
 
@@ -339,9 +326,7 @@ def verify_markdown(
     or that states another kind of source, gets the status ``skipped``.
     """
     prose = _prose_lines(lines)
-    definitions, parse_issues, invalid_definition_keys, defined = _parse_definitions(
-        prose
-    )
+    definitions, parse_issues, defined = _parse_definitions(prose)
     result = ReportVerification(definitions=definitions)
     result.citation_issues.extend(parse_issues)
     first_use: dict[str, int] = {}
@@ -350,7 +335,7 @@ def verify_markdown(
             first_use.setdefault(match.group("key"), number)
     result.citation_keys_used = set(first_use)
     problems = {issue.key: issue.detail for issue in parse_issues}
-    for key in sorted(first_use.keys() - invalid_definition_keys):
+    for key in sorted(first_use.keys() - problems.keys()):
         if definition := definitions.get(key):
             row, kind, detail = _resolve_page(
                 conn, definition.path, definition.page, base, root
