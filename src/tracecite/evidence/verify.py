@@ -22,7 +22,10 @@ _SOURCE_RE = re.compile(
 )
 # Replaces each source inside a quote block while its quotation marks are paired.
 SOURCE_MARK = "\ufffc"
-_BLOCKQUOTE_RE = re.compile(r"^\s{0,3}>\s?(?P<quote>.*)$")
+_PDF_PATH_RE = re.compile(r"\.pdf\b", re.IGNORECASE)
+# A list item indents its blockquotes by any depth.
+_BLOCKQUOTE_RE = re.compile(r"^\s*>\s?(?P<quote>.*)$")
+_QUOTE_EMPHASIS_RE = re.compile(r'(?<!\S)[*_]+(?=["\u201c])|(?<=["\u201d])[*_]+')
 _LIST_ITEM_RE = re.compile(r"^\s{0,3}(?:[-+*]|\d+[.)])\s+")
 _HEADING_OR_RULE_RE = re.compile(r"^\s{0,3}(?:#{1,6}\s|[-*_](?:\s*[-*_]){2,}\s*$)")
 # Stands for a hyphen that ends a line of page text. The text does not say whether
@@ -164,16 +167,21 @@ class ReportVerification:
 
 def _parse_definitions(
     lines: list[tuple[int, str]],
-) -> tuple[dict[str, ReferenceDefinition], list[CitationIssue], set[str]]:
+) -> tuple[
+    dict[str, ReferenceDefinition], list[CitationIssue], set[str], dict[str, _Source]
+]:
     out: dict[str, ReferenceDefinition] = {}
     issues: list[CitationIssue] = []
     invalid_keys: set[str] = set()
+    sources: dict[str, _Source] = {}
     for number, line in lines:
         like = _DEFINITION_LIKE_RE.match(line)
         if not like:
             continue
         key = like.group("key")
-        parsed = parse_source_link_destination(line[like.end() :].strip())
+        destination = line[like.end() :].strip()
+        sources.setdefault(key, _source_at(destination, key))
+        parsed = parse_source_link_destination(destination)
         if parsed is None:
             issues.append(
                 CitationIssue(
@@ -199,7 +207,7 @@ def _parse_definitions(
             invalid_keys.add(key)
             continue
         out[key] = ReferenceDefinition(key, page, path)
-    return out, issues, invalid_keys
+    return out, issues, invalid_keys, sources
 
 
 def is_remote(path: str) -> bool:
@@ -239,13 +247,20 @@ def _resolve_page(
 class _Source:
     """A source stated for a quotation.
 
-    ``page`` is None for a source that is not a page of a local file, and 0 for
-    a label without a reference definition.
+    ``page`` is None for a source that is not a local PDF page, and 0 for a local
+    PDF linked without a page or a label without a reference definition.
     """
 
     key: str | None = None
     path: str = ""
     page: int | None = None
+
+
+def _source_at(destination: str, key: str | None = None) -> _Source:
+    path, page = parse_source_link_destination(destination) or (destination, None)
+    if page is None and _PDF_PATH_RE.search(path):
+        page = 0
+    return _Source(key, path, None if is_remote(path) else page)
 
 
 def split_quotations(text: str, sources: list) -> list[tuple[str, int, list]]:
@@ -306,11 +321,7 @@ def _sources_in(text: str, defined: dict[str, _Source]) -> list[_Source]:
         if key := match.group("key"):
             sources.append(defined.get(key, _Source(key, page=0)))
             continue
-        parsed = parse_source_link_destination(match.group("destination") or "")
-        if parsed is None or is_remote(parsed[0]):
-            sources.append(_Source())
-        else:
-            sources.append(_Source(None, *parsed))
+        sources.append(_source_at(match.group("destination") or ""))
     return sources
 
 
@@ -325,7 +336,9 @@ def verify_markdown(
     or that states another kind of source, gets the status ``skipped``.
     """
     prose = _prose_lines(lines)
-    definitions, parse_issues, invalid_definition_keys = _parse_definitions(prose)
+    definitions, parse_issues, invalid_definition_keys, defined = _parse_definitions(
+        prose
+    )
     result = ReportVerification(definitions=definitions)
     result.citation_issues.extend(parse_issues)
     first_use: dict[str, int] = {}
@@ -333,13 +346,6 @@ def verify_markdown(
         for match in _CITATION_RE.finditer(line):
             first_use.setdefault(match.group("key"), number)
     result.citation_keys_used = set(first_use)
-    defined = {issue.key: _Source(issue.key) for issue in parse_issues}
-    for key, definition in definitions.items():
-        defined[key] = (
-            _Source(key)
-            if is_remote(definition.path)
-            else _Source(key, definition.path, definition.page)
-        )
     problems = {issue.key: issue.detail for issue in parse_issues}
     for key in sorted(first_use.keys() - invalid_definition_keys):
         if definition := definitions.get(key):
@@ -370,6 +376,9 @@ def verify_markdown(
         if not marked:
             # Prose such as m[i][j] looks like a citation with an undefined label.
             cited = [source for source in cited if source.page]
+        elif any(source.page for source in cited):
+            # A link to the whole PDF may stand beside the link to the page.
+            cited = [s for s in cited if s.page or not s.path]
         if not cited:
             if sources or not marked:
                 return QuoteVerification("skipped", 0, quote, line=line)
@@ -385,6 +394,8 @@ def verify_markdown(
                 row, _, problem = _resolve_page(
                     conn, source.path, source.page or 0, base, root
                 )
+                if not source.page:
+                    problem = f"the link to {source.path} gives no #page=<number>"
             if row is None or problem:
                 label = f"[{source.key}] " if source.key else ""
                 broken.append(failed(label + problem, source.key))
@@ -411,7 +422,7 @@ def verify_markdown(
             ):
                 parts.append(match.group("quote"))
                 index += 1
-            text = "\n".join(parts).strip()
+            text = _QUOTE_EMPHASIS_RE.sub("", "\n".join(parts).strip())
             sources = _sources_in(text, defined)
             text = _SOURCE_RE.sub(SOURCE_MARK, text)
             for quote, offset, own in split_quotations(text, sources):
@@ -425,7 +436,11 @@ def verify_markdown(
         if line.strip() == "":
             paragraph_break_pending = True
             continue
-        cited = [s for s in _sources_in(line, defined) if s.page is not None]
+        cited = [
+            source
+            for source in _sources_in(line, defined)
+            if source.page is not None or is_remote(source.path)
+        ]
         if _HEADING_OR_RULE_RE.match(line):
             paragraph = []
         elif paragraph_break_pending or _LIST_ITEM_RE.match(line):
@@ -503,7 +518,7 @@ def _prose_lines(lines: Iterable[tuple[int, str]]) -> list[tuple[int, str]]:
             fence_marker = fence.group("marker")[0]
             fence_length = len(fence.group("marker"))
             continue
-        if line.startswith(("    ", "\t")):
+        if line.startswith(("    ", "\t")) and not _BLOCKQUOTE_RE.match(line):
             continue
         while in_comment or "<!--" in line:
             if in_comment:

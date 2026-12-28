@@ -54,7 +54,7 @@ Exit status `0` means that every checked quotation passed, `1` that a quotation 
 
 **LaTeX.** A quotation is a `quote` or `quotation` environment. Its citation (`\cite`, `\citep`, `\citet`, `\parencite`, `\textcite`, and similar) stands inside the environment, on the line of its `\end`, or in the paragraph before it, and names one key and a page. The PDF is the indexed source whose file name appears in the `file` field of the key in a `--bib` file (repeatable). `p.~N` is a page that prints `N` on a line of its own, or at the start or end of its first or last line, or PDF page `N`. `PDF p.~N` is only PDF page `N`. The result reports the PDF page. `\input` files are not followed; pass them as paths.
 
-**Status.** Beyond the quotation statuses, `structural-error` means that the quotation has no usable citation, and the message says why. `skipped` marks a block that is neither cited nor in quotation marks, such as a callout, or one whose source is not a local PDF page, such as a workbook or a web link. Skipped blocks do not fail, so read their number in the summary line.
+**Status.** Beyond the quotation statuses, `structural-error` means that the quotation has no usable citation, for example a link to a local PDF without `#page=<N>`, and the message says why. `skipped` marks a block that is neither cited nor in quotation marks, such as a callout, or one whose source is not a local PDF page, such as a workbook or a web link inside the blockquote, or a web link in the paragraph before it. Skipped blocks do not fail, so read their number in the summary line.
 
 A local pre-commit hook can run the command on staged files, because it accepts files of any type and exits non-zero only on failure:
 

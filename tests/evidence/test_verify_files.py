@@ -67,6 +67,7 @@ DEFINITION = "[r]: pdf/Annual%20Report.pdf#page=3\n"
             f"- Update ({UPDATE_1}).\n- Review ({PAGE_3}):\n\n  > {QUOTE}\n",
             [(4, "exact", 3)],
         ),
+        (f"1. Review:\n   - Noon ({PAGE_3}):\n     > *{QUOTE}*\n", [(3, "exact", 3)]),
         (f"Review ([p. 1][r]):\n\n> {QUOTE}\n\n{DEFINITION}", [(3, "exact", 3)]),
         (f"> {QUOTE} ({PAGE_3})\n", [(1, "exact", 3)]),
         # Each quotation of a block belongs to the page cited next after it.
@@ -85,7 +86,16 @@ DEFINITION = "[r]: pdf/Annual%20Report.pdf#page=3\n"
             [(1, "not-found", 1)],
         ),
         (f"> {QUOTE}\n", [(1, "structural-error", 0)]),
+        # A link to a PDF without a page cannot pass unseen.
+        (f"> {QUOTE} ([p. 3](pdf/update.pdf))\n", [(1, "structural-error", 0)]),
+        (
+            f"> {QUOTE} ([p. 3][r])\n\n[r]: pdf/update.pdf#pg=3\n",
+            [(1, "structural-error", 0)],
+        ),
+        (f"> {QUOTE} ({PAGE_3} of [it](pdf/update.pdf))\n", [(1, "exact", 3)]),
+        ("> **Note:** see [it](pdf/update.pdf).\n", [(1, "skipped", 0)]),
         # Neither a source of another kind nor a callout can be checked.
+        (f"The [site](https://x.org) says:\n\n> {QUOTE}\n", [(3, "skipped", 0)]),
         (f"> {QUOTE} ([`Sheet!B3`](sheet.md))\n", [(1, "skipped", 0)]),
         (f"> {QUOTE} (`Sheet!B3`)\n", [(1, "skipped", 0)]),
         (f"> {QUOTE} ([p. 3](https://x.org/a.pdf#page=3))\n", [(1, "skipped", 0)]),
