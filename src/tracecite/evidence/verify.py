@@ -12,6 +12,14 @@ from .source_links import load_source_links, parse_source_link_destination
 _DEFINITION_LIKE_RE = re.compile(r"^\[(?P<key>[^\]]+)\]:")
 _CITATION_RE = re.compile(r"\[[^\]]*\]\[(?P<key>[^\]]+)\]")
 _BLOCKQUOTE_RE = re.compile(r"^>\s?(?P<quote>.*)$")
+# Stands for a hyphen that ends a line of page text. The text does not say whether
+# the hyphen belongs to the word ("load-shedding") or only splits it ("uti-lization").
+_BREAK = "\x00"
+_LINE_END_HYPHEN_RE = re.compile(r"(?<=\w)[-\xad][^\S\n]*\n\s*(?=\w)")
+_SOFT_HYPHEN_RE = re.compile(r"\xad(?:[^\S\n]*\n\s*)?")
+_WORD_HYPHEN_RE = re.compile(r"((?<=\w)- ?(?=\w))")
+_BETWEEN_LETTERS_RE = re.compile(r"(?<=[^\W\d_])(?=[^\W\d_])")
+_OMISSION_RE = re.compile(r"\s*(?:\[(?:\.{3}|\u2026)\]|\.{3,4}|\u2026)\s*")
 _FENCE_RE = re.compile(r"^\s{0,3}(?P<marker>`{3,}|~{3,})(?P<suffix>.*)$")
 # A run of N backticks opens a code span that the next run of exactly N closes.
 _CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:.*?[^`])??\1(?!`)")
@@ -45,9 +53,12 @@ def verify_quote(
 
     Pages ``first_page`` to ``last_page`` (default ``first_page``) are joined
     in order with a line break, so a quotation that continues across a page
-    break matches after whitespace normalisation. The result reports the
-    first page, and ``page-not-indexed`` when any page in the range is not
-    indexed.
+    break matches after normalisation. The result reports the first page, and
+    ``page-not-indexed`` when any page in the range is not indexed.
+
+    ``normalised`` ignores differences in whitespace, curly quote marks, case,
+    and hyphens at line ends. A marked omission (``...`` or ``[...]``) may
+    stand for any text, but the passages around it must follow in order.
     """
     last_page = first_page if last_page is None else last_page
 
@@ -70,14 +81,33 @@ def verify_quote(
     page_text = "\n".join(row["text"] for row in rows)
     if quote in page_text:
         return result("exact")
-    if _fold_quote_text(quote) in _fold_quote_text(page_text):
+    passages = [part for part in _OMISSION_RE.split(_fold_quote_text(quote)) if part]
+    pattern = ".*?".join(map(_passage_pattern, passages))
+    folded_page = _fold_quote_text(_LINE_END_HYPHEN_RE.sub(_BREAK, page_text))
+    if passages and re.search(pattern, folded_page, re.DOTALL):
         return result("normalised")
     return result("not-found")
 
 
 def _fold_quote_text(text: str) -> str:
-    """Collapse whitespace, straighten curly quote marks, and fold case."""
-    return normalise_text(text).translate(_STRAIGHT_QUOTES).casefold()
+    """Collapse whitespace, straighten curly quote marks, drop soft hyphens, fold case."""
+    text = normalise_text(_SOFT_HYPHEN_RE.sub("", text))
+    return text.translate(_STRAIGHT_QUOTES).casefold()
+
+
+def _passage_pattern(passage: str) -> str:
+    """Match a passage in page text whose line-end hyphens are ``_BREAK``.
+
+    A line-end hyphen matches a hyphen of the passage, or nothing between two
+    letters. Between digits it never matches nothing, so 10-20 is not 1020.
+    """
+    # The capturing split puts each hyphen of the passage at an odd index.
+    return "".join(
+        f"(?:{re.escape(part)}|{_BREAK})"
+        if index % 2
+        else _BETWEEN_LETTERS_RE.sub(f"{_BREAK}?", re.escape(part))
+        for index, part in enumerate(_WORD_HYPHEN_RE.split(passage))
+    )
 
 
 @dataclass

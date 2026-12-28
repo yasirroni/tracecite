@@ -83,6 +83,33 @@ def test_verify_quote_folds_quote_marks_and_case_but_not_words(
     assert status("two months' notice") == "not-found"
 
 
+@pytest.mark.parametrize(
+    ("quote", "expected"),
+    [
+        ("better utilization of aggregate storage", "normalised"),
+        ("during load-shedding events", "normalised"),
+        ("in 2025-26 only", "normalised"),
+        ("better utilization ... during load-shedding", "normalised"),
+        ("better utilisation of aggregate storage", "not-found"),
+        ("in 202526 only", "not-found"),
+        ("during load-shedding ... better utilization", "not-found"),
+        ("...", "not-found"),
+    ],
+)
+def test_verify_quote_reads_line_end_hyphens_and_marked_omissions(
+    quote, expected, corpus_dir, manifest_path, database_path, make_embedder
+):
+    build_markdown(
+        corpus_dir / "wrapped.md",
+        "Plan for better uti-\nlization of aggre\u00ad\ngate storage during load-\n"
+        "shedding events in 2025-\n26 only.\n",
+    )
+    write_manifest(manifest_path, {"wrapped.md": "wrapped.md"})
+    sync_module.sync(corpus_dir, manifest_path, database_path, embedder=make_embedder())
+    with closing(schema.connect(database_path)) as conn:
+        assert verify.verify_quote(conn, "wrapped.md", 1, quote).status == expected
+
+
 def _write_report(report_path: Path, sources_dir: Path) -> None:
     report_path.parent.mkdir(parents=True, exist_ok=True)
     relative_pdf = Path("..") / sources_dir.name / "AEMO_2026_ISP.pdf"
