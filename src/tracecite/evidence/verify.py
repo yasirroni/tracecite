@@ -260,7 +260,7 @@ def split_quotations(text: str, sources: list) -> list[tuple[str, int, list]]:
     depth = start = 0
     for match in re.finditer(r'["\u201c\u201d]', text):
         index = match.start()
-        before, after = text[:index][-1:], text[index + 1 :][:1]
+        before, after = text[max(index - 1, 0) : index], text[index + 1 : index + 2]
         opens = match.group() == "\u201c" or (
             match.group() == '"'
             and (not before or before in " \n\t([\u2018'\u2014\u2013-")

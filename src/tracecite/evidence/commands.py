@@ -585,11 +585,8 @@ def cmd_verify_report(args: argparse.Namespace) -> int:
 
 
 def cmd_verify_files(args: argparse.Namespace) -> int:
-    from ..cli import VERIFY_EXTENSIONS
     from . import verify_files
 
-    if unsupported := set(args.ext) - set(VERIFY_EXTENSIONS):
-        raise ValueError(f"unsupported extension: {', '.join(sorted(unsupported))}")
     with _database(args.database) as conn:
         files = verify_files.verify_files(
             conn,

@@ -21,6 +21,15 @@ FTS_LIMIT_HELP = "Full-text candidates ranked before fusion (default: %(default)
 VECTOR_LIMIT_HELP = "Vector candidates ranked before fusion (default: %(default)s)."
 
 
+def _verify_extensions(value: str) -> list[str]:
+    extensions = value.split(",")
+    if not set(extensions) <= set(VERIFY_EXTENSIONS):
+        raise argparse.ArgumentTypeError(
+            f"choose from {','.join(VERIFY_EXTENSIONS)}, not {value}"
+        )
+    return extensions
+
+
 def _add_evidence_common_args(parser: argparse.ArgumentParser, command: str) -> None:
     parser.set_defaults(handler=functools.partial(_evidence, command))
     parser.add_argument(
@@ -143,7 +152,7 @@ def _add_evidence_parsers(
     )
     files_parser.add_argument(
         "--ext",
-        type=lambda value: value.split(","),
+        type=_verify_extensions,
         default=VERIFY_EXTENSIONS,
         help=f"Extensions to check (default: {','.join(VERIFY_EXTENSIONS)}).",
     )
