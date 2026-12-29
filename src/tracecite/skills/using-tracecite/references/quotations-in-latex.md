@@ -19,7 +19,7 @@ tracecite verify files paper.tex --bib references.bib --config <config-path>
 
 ## Page
 
-`p.~N` is PDF page `N`, or a page that prints `N` at the start or end of its first or last line. If no page prints it there, a page with `N` on a line of its own counts. The result reports the PDF page.
+`p.~N` is PDF page `N`, or a page that prints `N` at the start or end of its first or last line. If no page prints it there, a page with `N` on a line of its own counts. The result reports the PDF page. Roman-numeral pages (`p.~ix`) and elided ranges (`pp.~23--4`) are not parsed; use the PDF page or a full range (`pp.~23--24`).
 
 ## Source
 
@@ -31,8 +31,8 @@ The check converts the commands in the first row. It compares every other comman
 
 | Commands | Result |
 |---|---|
-| `\emph{}`, `\textit{}`, `\textsubscript{}`, `\textsuperscript{}`, and other `\text...{}`; `\times`, `\ldots`, and `\dots`; `~`, `\,`, `\;`, and `\:`; `\%`, `\&`, `\$`, `\#`, and `\_`; `--`, `---`, and LaTeX quotation marks | Compared as plain text. `CO\textsubscript{2}` matches `CO2`. |
+| `\emph{}`, `\textit{}`, `\textsubscript{}`, `\textsuperscript{}`, and other `\text...{}`; `\degree`, `\textdegree`, `\times`, `\ldots`, and `\dots`; `~`, `\,`, `\;`, and `\:`; `\%`, `\&`, `\$`, `\#`, and `\_`; `--`, `---`, and LaTeX quotation marks | Compared as plain text. `CO\textsubscript{2}` matches `CO2`. |
 | `\SI{5}{GW}`, `\qty{5}{GW}` | Fails. Type `5~GW`. |
-| `\degree`, `\textdegree`, `$^{\circ}$` | Fails. Type `°`. |
+| `$^{\circ}$` | Fails. Type `°`, `\degree`, or `\textdegree`. |
 | `CO$_2$`, `m$^3$` | Fails. Type `CO\textsubscript{2}` and `m\textsuperscript{3}`. |
 | `$-2$` | Fails if the page prints a minus sign (`−2`). Type `−` if the document compiles with it; otherwise check the sentence with `verify quote`. |

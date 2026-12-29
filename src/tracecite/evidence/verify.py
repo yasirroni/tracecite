@@ -13,12 +13,13 @@ from .source_links import load_source_links, parse_source_link_destination
 
 _DEFINITION_LIKE_RE = re.compile(r"^\[(?P<key>[^\]]+)\]:")
 _CITATION_RE = re.compile(r"\[[^\]]*\]\[(?P<key>[^\]]+)\]")
-# A reference citation, an inline link, or the mark left by a code span.
-_CODE_SPAN = "``"
+# A code span, a reference citation, or an inline link.
+_CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:.*?[^`])??\1(?!`)")
 _SOURCE_RE = re.compile(
-    _CITATION_RE.pattern
-    + r"|\[[^\]]*\]\((?P<destination><[^>]*>|(?:[^()]|\([^()]*\))*)\)|"
-    + _CODE_SPAN
+    _CODE_SPAN_RE.pattern
+    + "|"
+    + _CITATION_RE.pattern
+    + r"|\[[^\]]*\]\((?P<destination><[^>]*>|(?:[^()]|\([^()]*\))*)\)"
 )
 # Replaces each source inside a quote block while its quotation marks are paired.
 SOURCE_MARK = "\ufffc"
@@ -32,16 +33,20 @@ _HEADING_OR_RULE_RE = re.compile(r"^\s{0,3}(?:#{1,6}\s|[-*_](?:\s*[-*_]){2,}\s*$
 # the hyphen belongs to the word ("load-shedding") or only splits it ("uti-lization").
 _BREAK = "\x00"
 _LINE_END_HYPHEN_RE = re.compile(r"[-\xad](?<=\w.)[^\S\n]*\n\s*(?=\w)")
+_LINE_END_BEFORE_RE = re.compile(r"[^\W\d_][-\xad][^\S\n]*\n\s*$")
 _SOFT_HYPHEN_RE = re.compile(r"\xad(?:[^\S\n]*\n\s*)?")
 _WORD_HYPHEN_RE = re.compile(r"((?<=\w)- ?(?=\w))")
 _BETWEEN_LETTERS_RE = re.compile(r"(?<=[^\W\d_])(?=[^\W\d_])")
 _OMISSION_RE = re.compile(r"\s*(?:\[(?:\.{3}|\u2026)\]|\.{3}|\u2026)\s*")
-# A quotation, and each passage beside an omission, holds whole words and numbers.
-_WORD_EDGE = r"(?!(?<=\w)\w)"
-_WORD_EDGE_RE = re.compile(_WORD_EDGE)
+# A quotation, and each passage beside an omission, holds whole words and numbers,
+# including signs, thousands/decimal separators, and line-wrapped words.
+_START_EDGE = r"(?!(?<=\w)\w|(?<=\d[.,])\d|(?<=[-\u2212+])\d|(?<=\x00)[^\W\d_])"
+_END_EDGE = (
+    r"(?!(?<=\w)\w|(?<=\d)[.,]\d|(?<=[^\W\d_])(?:\x00|[-\xad][^\S\n]*\n\s*[^\W\d_]))"
+)
+_START_EDGE_RE = re.compile(_START_EDGE)
+_END_EDGE_RE = re.compile(_END_EDGE)
 _FENCE_RE = re.compile(r"^\s{0,3}(?P<marker>`{3,}|~{3,})(?P<suffix>.*)$")
-# A run of N backticks opens a code span that the next run of exactly N closes.
-_CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:.*?[^`])??\1(?!`)")
 _STRAIGHT_QUOTES = str.maketrans(
     {
         "\u2018": "'",
@@ -103,24 +108,30 @@ def verify_quote(
     if _contains(page_text, quote):
         return result("exact")
     folded_quote = _fold_quote_text(quote)
-    if _contains(_fold_quote_text(page_text), folded_quote):
+    folded_page = _fold_quote_text(_LINE_END_HYPHEN_RE.sub(_BREAK, page_text))
+    if _contains(folded_page, folded_quote):
         return result("normalised")
     # The pattern is slower than the comparison above, which settles most quotations.
     passages = _OMISSION_RE.split(folded_quote)
-    omitted = f"{_WORD_EDGE}.*?{_WORD_EDGE}"
-    pattern = _WORD_EDGE + omitted.join(map(_passage_pattern, passages)) + _WORD_EDGE
-    folded_page = _fold_quote_text(_LINE_END_HYPHEN_RE.sub(_BREAK, page_text))
+    omitted = f"{_END_EDGE}.*?{_START_EDGE}"
+    pattern = _START_EDGE + omitted.join(map(_passage_pattern, passages)) + _END_EDGE
     if any(passages) and re.search(pattern, folded_page, re.DOTALL):
         return result("normalised")
     return result("not-found")
 
 
 def _contains(text: str, passage: str) -> bool:
-    """Find a passage whose ends do not cut a word or number of ``text``."""
+    """Find a passage whose ends do not cut a word, number, or sign of ``text``."""
     start = text.find(passage)
     while start >= 0:
-        if _WORD_EDGE_RE.match(text, start) and _WORD_EDGE_RE.match(
-            text, start + len(passage)
+        if (
+            _START_EDGE_RE.match(text, start)
+            and _END_EDGE_RE.match(text, start + len(passage))
+            and not (
+                start
+                and text[start].isalpha()
+                and _LINE_END_BEFORE_RE.search(text[:start])
+            )
         ):
             return True
         start = text.find(passage, start + 1)
@@ -269,14 +280,25 @@ def _source_at(destination: str, key: str | None = None) -> _Source:
     return _Source(key, path, None if is_remote(path) else page)
 
 
-def split_quotations(text: str, sources: list) -> list[tuple[str, int, list]]:
+def split_quotations(
+    text: str, sources: list, originals: list[str] | None = None
+) -> list[tuple[str, int, list]]:
     """Split a quote block into quotations, their offsets, and their own sources.
 
     ``text`` holds one ``SOURCE_MARK`` for each item of ``sources``. A block that
     opens with a quotation mark holds one quotation for each outermost pair of
     marks, and each belongs to the sources stated next after it. Any other block,
-    or one whose marks do not pair up, is a single quotation.
+    or one whose marks do not pair up, is a single quotation. If ``originals`` is
+    given, any ``SOURCE_MARK`` inside a returned quotation is restored to its
+    original text so the sentinel never appears in output.
     """
+
+    def restore(fragment: str, offset: int) -> str:
+        if not originals or SOURCE_MARK not in fragment:
+            return fragment
+        items = iter(originals[text.count(SOURCE_MARK, 0, offset) :])
+        return re.sub(SOURCE_MARK, lambda _: next(items), fragment)
+
     spans: list[tuple[int, int]] = []
     depth = start = 0
     for match in re.finditer(r'["\u201c\u201d]', text):
@@ -298,7 +320,12 @@ def split_quotations(text: str, sources: list) -> list[tuple[str, int, list]]:
             spans = []
             break
     if depth or not spans or text[: spans[0][0] - 1].strip():
-        quote = re.sub(rf"\s*[(\[]?{SOURCE_MARK}[)\]]?\W*$", "", text).strip()
+        quote = re.sub(
+            rf"\s*[(\[]?{SOURCE_MARK}(?:\s*(?:,|and)\s*{SOURCE_MARK})*[)\]]?\W*$",
+            "",
+            text,
+        ).strip()
+        quote = restore(quote, 0)
         return [(quote.removeprefix('"').removesuffix('"'), 0, sources)]
     # The sources stated between each quotation and the next one.
     groups = []
@@ -308,7 +335,7 @@ def split_quotations(text: str, sources: list) -> list[tuple[str, int, list]]:
         groups.append(sources[first : first + text.count(SOURCE_MARK, end, gap_end)])
     return [
         (
-            text[start:end],
+            restore(text[start:end], start),
             start,
             next(filter(None, groups[index:]), []),
         )
@@ -320,14 +347,17 @@ def opens_with_quote_mark(text: str) -> bool:
     return text.lstrip()[:1] in {'"', "\u201c"}
 
 
-def _sources_in(text: str, defined: dict[str, _Source]) -> list[_Source]:
-    sources = []
+def _sources_in(
+    text: str, defined: dict[str, _Source]
+) -> tuple[list[_Source], list[str]]:
+    sources, originals = [], []
     for match in _SOURCE_RE.finditer(text):
+        originals.append(match.group(0))
         if key := match.group("key"):
             sources.append(defined.get(key, _Source(key, page=0)))
         else:
             sources.append(_source_at(match.group("destination") or ""))
-    return sources
+    return sources, originals
 
 
 def verify_markdown(
@@ -341,11 +371,12 @@ def verify_markdown(
     or that states another kind of source, gets the status ``skipped``.
     """
     prose = _prose_lines(lines)
-    definitions, parse_issues, defined = _parse_definitions(prose)
+    unquoted_code = [(number, _CODE_SPAN_RE.sub("", line)) for number, line in prose]
+    definitions, parse_issues, defined = _parse_definitions(unquoted_code)
     result = ReportVerification(definitions=definitions)
     result.citation_issues.extend(parse_issues)
     first_use: dict[str, int] = {}
-    for number, line in prose:
+    for number, line in unquoted_code:
         for match in _CITATION_RE.finditer(line):
             first_use.setdefault(match.group("key"), number)
     result.citation_keys_used = set(first_use)
@@ -385,6 +416,8 @@ def verify_markdown(
             return failed("the quotation cites no PDF page")
         if not quote.strip():
             return failed("the quotation is empty")
+        if not own and len(cited) > 1:
+            return failed("the text before the quotation cites more than one page")
         results, broken = [], []
         for source in cited:
             if source.key is not None:
@@ -402,9 +435,7 @@ def verify_markdown(
             else:
                 checked = verify_quote(conn, row["path"], source.page or 0, quote)
                 results.append(replace(checked, citation_key=source.key, line=line))
-        if not own and len(results) > 1:
-            return failed("the text before the quotation cites more than one page")
-        if broken and (own or not results):
+        if broken:
             return broken[0]
         unverified = [r for r in results if r.status not in {"exact", "normalised"}]
         return (unverified or results)[0]
@@ -423,20 +454,23 @@ def verify_markdown(
                 parts.append(match.group("quote"))
                 index += 1
             text = _QUOTE_EMPHASIS_RE.sub("", "\n".join(parts).strip())
-            sources = _sources_in(text, defined)
+            sources, originals = _sources_in(text, defined)
             text = _SOURCE_RE.sub(SOURCE_MARK, text)
-            for quote, offset, own in split_quotations(text, sources):
+            for quote, offset, own in split_quotations(text, sources, originals):
                 number = prose[first + text.count("\n", 0, offset)][0]
                 marked = opens_with_quote_mark(text)
                 result.quote_results.append(
                     check(quote, number, marked, own, paragraph)
                 )
+            paragraph_break_pending = True
             continue
         index += 1
         if line.strip() == "":
             paragraph_break_pending = True
             continue
-        cited = [s for s in _sources_in(line, defined) if s.page is not None]
+        cited = [
+            s for s in _sources_in(line, defined)[0] if s.path or s.page is not None
+        ]
         if _HEADING_OR_RULE_RE.match(line):
             paragraph = []
         elif paragraph_break_pending or _LIST_ITEM_RE.match(line):
@@ -532,5 +566,5 @@ def _prose_lines(lines: Iterable[tuple[int, str]]) -> list[tuple[int, str]]:
                     in_comment = True
                     break
                 line = line[:start] + line[end + 3 :]
-        output.append((number, _CODE_SPAN_RE.sub(_CODE_SPAN, line)))
+        output.append((number, line))
     return output

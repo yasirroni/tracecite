@@ -13,7 +13,7 @@ tracecite verify files notes/ docs/page.py --config <config-path>
 - A quotation is a blockquote. Its citation is an inline link or a reference label to a local `<path>#page=<N>`, percent-encoded or not. `<path>` is relative to the folder of the file that holds the link, not to the source root.
 - A quotation must occur on every page cited after it in its own blockquote. If there is none, it takes the only page cited in the paragraph or list item before the blockquote.
 - A blockquote can hold several quotations, each with its own citation.
-- A reference label that names an unindexed page fails even without a quotation.
+- A reference label that names an unindexed page fails even without a quotation. Inline links outside blockquotes are not checked.
 
 In a Jupytext percent-format `.py` file, the same rules apply to the commented lines of `# %% [markdown]` cells. Other cells are not read.
 

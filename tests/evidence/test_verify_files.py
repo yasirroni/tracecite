@@ -18,22 +18,24 @@ from tracecite.evidence.paths import file_sha256
 REPORT = [
     "Contents",
     "Foreword",
-    "Annual review 1\nStorage shifts energy from noon to evening.\nLosses are small.",
+    "Annual review 1\nStorage shifts energy from noon to evening at 2 \u00d7 3 = 6\u00b0C.\nLosses are small.",
     # A chart prints 1 on a line of its own, and a credit follows the page number 7.
     "Annual review 2\n1\nStorage also provides reserve.\n7\nPhoto credits",
 ]
 UPDATE = ["Storage shifts energy from noon to evening."]
+SEMICOLON = ["Semi;colon file text."]
 
 
 @pytest.fixture
 def workspace(tmp_path, monkeypatch) -> Path:
-    """Index two PDFs and run from the root that holds them."""
+    """Index test PDFs and run from the root that holds them."""
     monkeypatch.chdir(tmp_path)
     with closing(schema.connect(tmp_path / "evidence.sqlite")) as conn, conn:
         schema.ensure_schema(conn)
         for path, pages in (
             ("pdf/Annual Report.pdf", REPORT),
             ("pdf/update.pdf", UPDATE),
+            ("pdf/Part A; Part B.pdf", SEMICOLON),
         ):
             source_pk = insert_source(conn, path)
             conn.executemany(
@@ -52,10 +54,12 @@ def run(capsys, *args: str) -> tuple[int, str]:
 def check(capsys, *args: str) -> list[tuple[int, str, int]]:
     """Return the line, status, and PDF page of every quotation."""
     _, out = run(capsys, "--json", *args)
-    return [(q["line"], q["status"], q["page"]) for q in json.loads(out)["quotes"]]
+    quotes = json.loads(out)["quotes"]
+    assert all("\ufffc" not in q["quote"] for q in quotes)
+    return [(q["line"], q["status"], q["page"]) for q in quotes]
 
 
-QUOTE = '"Storage shifts energy from noon to evening."'
+QUOTE = '"Storage shifts energy from noon to evening"'
 PAGE_3 = "[p. 3](pdf/Annual%20Report.pdf#page=3)"
 PAGE_4 = "[p. 4](pdf/Annual%20Report.pdf#page=4)"
 UPDATE_1 = "[p. 1](pdf/update.pdf#page=1)"
@@ -85,8 +89,17 @@ DEFINITION = "[r]: pdf/Annual%20Report.pdf#page=3\n"
             [(1, "exact", 3)],
         ),
         (
+            f"> Storage shifts energy from noon to evening ({PAGE_3} and {UPDATE_1})\n",
+            [(1, "exact", 3)],
+        ),
+        (
             f'> "Losses are small." ({PAGE_3} and {UPDATE_1})\n',
             [(1, "not-found", 1)],
+        ),
+        # Two PDF links before a quote are ambiguous even when one is broken.
+        (
+            f"See {PAGE_3} and [p. 9](pdf/missing.pdf#page=9):\n\n> {QUOTE}\n",
+            [(3, "structural-error", 0)],
         ),
         (f"> {QUOTE}\n", [(1, "structural-error", 0)]),
         # Code or a link among the quoted words is part of the quotation.
@@ -98,11 +111,12 @@ DEFINITION = "[r]: pdf/Annual%20Report.pdf#page=3\n"
             f"> {QUOTE} ([p. 3][r])\n\n[r]: pdf/update.pdf#pg=3\n",
             [(1, "structural-error", 0)],
         ),
-        ("> **Note:** see [it](pdf/update.pdf).\n", [(1, "skipped", 0)]),
+        ("> **Note:** see `fn()` and [it](pdf/update.pdf).\n", [(1, "skipped", 0)]),
         # Neither a source of another kind nor a callout can be checked.
         (f"> {QUOTE} ([`Sheet!B3`](sheet.md))\n", [(1, "skipped", 0)]),
         (f"> {QUOTE} (`Sheet!B3`)\n", [(1, "skipped", 0)]),
         (f"> {QUOTE} ([p. 3](https://x.org/a.pdf#page=3))\n", [(1, "skipped", 0)]),
+        (f"See [site](https://x.org):\n\n> {QUOTE}\n", [(3, "skipped", 0)]),
         ("See m[i][j].\n\n> **Note:** a callout.\n", [(3, "skipped", 0)]),
     ],
 )
@@ -117,10 +131,11 @@ def test_jupytext_checks_only_markdown_cells(workspace, capsys):
     (workspace / "page.py").write_text(
         f"# %%\n# > {QUOTE}\ntext = '''\n> {QUOTE}\n'''\n"
         f"# %% [markdown]\n# Review ({PAGE_3}):\n#\n# > {QUOTE}\n"
+        f"#%% [markdown]\n# Note ({PAGE_3}):\n\n# Unrelated.\n#\n# > {QUOTE}\n"
         f"# %%\n# > {QUOTE}\n",
         encoding="utf-8",
     )
-    assert check(capsys, "page.py") == [(9, "exact", 3)]
+    assert check(capsys, "page.py") == [(9, "exact", 3), (15, "structural-error", 0)]
 
 
 BIB = """
@@ -129,10 +144,15 @@ BIB = """
   file = {/home/someone/storage/AB12/notes.html;/home/someone/storage/CD34/Annual Report.pdf}
 }
 @misc{unindexed_2024,
-  file = {Full Text:files/12/other.pdf:application/pdf}
+  file = {update.pdf:files/12/other.pdf:application/pdf}
+}
+@misc{semicolon_2024,
+  File = {
+    C:\\library\\Part A; Part B.pdf
+  }
 }
 """
-TEX_QUOTE = "``Storage shifts energy from noon to evening.''"
+TEX_QUOTE = "``Storage shifts energy from noon to evening''"
 
 
 @pytest.mark.parametrize(
@@ -146,9 +166,17 @@ TEX_QUOTE = "``Storage shifts energy from noon to evening.''"
         (r"``Storage also provides'' \cite[p.~7]{review_2024}", ("exact", 4)),
         (rf"{TEX_QUOTE} \cite[p.~2, Fig.~3]{{review_2024}}", ("not-found", 2)),
         (
-            r"``\emph{Storage} shifts~energy'' % \cite{x}" + "\n"
+            r"``\emph{Storage} shifts~energy'' \\% \cite[p.~2]{review_2024}" + "\n"
             r"\cite[p.~1]{review_2024}",
             ("exact", 3),
+        ),
+        (
+            r"``2 \times 3 = 6\textdegree{}C'' \cite[p.~1]{review_2024}",
+            ("exact", 3),
+        ),
+        (
+            r"``Semi;colon file text.'' \cite[p.~1]{semicolon_2024}",
+            ("exact", 1),
         ),
         (
             r"``Storage \ldots{} noon~[\dots] evening'' \cite[p.~1]{review_2024}",
@@ -206,12 +234,15 @@ def test_latex_tells_editions_with_the_same_file_name_apart(workspace, capsys):
 def test_latex_citation_before_the_block_binds(workspace, capsys):
     (workspace / "refs.bib").write_text(BIB, encoding="utf-8")
     (workspace / "paper.tex").write_text(
-        "\\citet[p.~1]{review_2024} states:\n\n"
-        f"\\begin{{quotation}}\n{TEX_QUOTE}\n\\end{{quotation}}\n",
+        "\\begin{itemize}\n"
+        "\\item Background~\\cite[p.~2]{review_2024}.\n"
+        "\\item \\citet[p.~1]{review_2024} states:\n"
+        f"\\begin{{quotation}}\n{TEX_QUOTE}\n\\end{{quotation}}\n"
+        "\\end{itemize}\n",
         encoding="utf-8",
     )
     quotes = check(capsys, "paper.tex", "--bib", "refs.bib")
-    assert quotes == [(4, "exact", 3)]
+    assert quotes == [(5, "exact", 3)]
 
 
 def test_output_modes_and_exit_codes(workspace, capsys):

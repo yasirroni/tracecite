@@ -51,7 +51,7 @@ Supported sources are `.pdf`, `.md`, `.xlsx`, and `.xlsm`. Legacy `.xls` is not 
    - Only `exact` and `normalised` pass. Never report `not-found` as verified.
    - Fix a failure by correcting the quotation or its page. `found on PDF p. N` names the page that holds it.
    - Check that skipped blocks, which `-v` lists, are not PDF quotations.
-   - A pass shows only that the words are on the page. The check accepts `816 MW` for `3,816 MW`, `2°C` for `−2°C`, `10 mW` for `10 MW`, and a quotation that leaves out "not" at its start or with `...`. Compare numbers, signs, units, and negations yourself.
+   - A pass shows only that the words are on the page. The check accepts `10 mW` for `10 MW` (case is ignored) and a quotation that leaves out "not" at its start or with `...`. Compare units, context, and negations yourself.
 6. **Prune only on explicit request.** `tracecite prune ...` without `--apply` only previews; run it first. A normal prune needs a positive `[[source]]` or `[[include]]` selector and the source root (`--root` or the profile). Excludes only narrow the selection, and a selection with no matches is rejected. The plan covers unselected sources and selected sources whose files are gone. Use `--all` only when the user means to remove every source. Only `--apply` commits. Exit status `3` means the prune committed but file or compaction cleanup is incomplete.
 7. **Run `doctor`** (`tracecite doctor --database <db>`) after a bulk sync, a restore, or suspected corruption. Database, vector, asset, or hash issues block until resolved. `WARNING` lines about sources that changed or disappeared on disk are not integrity issues; the indexed text stays citable.
 

@@ -6,14 +6,11 @@ A pass shows that the words are in the indexed text of the cited page. It does n
 
 | Quotation | The page prints | Status |
 |---|---|---|
-| `816 MW` | `3,816 MW` | `exact` |
-| `4 GW` | `0.4 GW` | `exact` |
-| `2°C` | `−2°C` | `exact` |
 | `10 mW` | `10 MW` | `normalised`, because case is ignored |
 | `provide this damping effect` | `do not provide this damping effect` | `exact` |
 | `there is ... enough supply` | `there is not enough supply` | `normalised` |
 
-Read the whole sentence on the page before you quote part of it. Compare each number, sign, and unit with the page, and read the words that an omission leaves out.
+Read the whole sentence on the page before you quote part of it. Compare each unit, qualifier, and scope condition with the page, and read the words that an omission leaves out.
 
 ## Correct quotations that fail
 

@@ -15,7 +15,7 @@ The normalised match also resolves two things the page text leaves open:
 - A hyphen at a line end matches a hyphen, or nothing between two letters. `uti-` + `lization` matches `utilization`, and `load-` + `shedding` matches `load-shedding`. A number range such as `10-` + `20` matches only with its hyphen.
 - A marked omission in the quotation stands for any whole words, but the passages around it must all occur, in order, on the cited pages. The marks are `...` and `…`, alone or in square brackets, and `\ldots` or `\dots` in LaTeX.
 
-A changed word never matches. Neither end of a quotation may cut a word or a run of digits, also in an `exact` match: `66` does not match `366`. A comma, a decimal point, or a minus sign does end the run, so `816` and `3` both match `3,816`. A contiguous page range such as `4-5` checks a quotation that crosses a page break. The check ignores chunk boundaries, so a quotation can span two chunks.
+A changed word never matches. Neither end of a quotation may cut a word, a line-wrapped word, or a number across `,` or `.`, or drop a `-`, `−`, or `+` sign before a digit, also in an `exact` match: `66` does not match `366`, `816` does not match `3,816`, `4` does not match `0.4`, and `2°C` does not match `−2°C`. A contiguous page range such as `4-5` checks a quotation that crosses a page break. The check ignores chunk boundaries, so a quotation can span two chunks.
 
 `scientific-caveats.md` lists wrong quotations that pass and correct quotations that fail.
 

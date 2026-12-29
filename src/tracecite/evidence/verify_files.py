@@ -21,7 +21,7 @@ from .verify import (
     verify_quote,
 )
 
-_TEX_COMMENT_RE = re.compile(r"(?<!\\)%.*")
+_TEX_COMMENT_RE = re.compile(r"((?:^|[^\\])(?:\\\\)*)%.*")
 _TEX_QUOTE_RE = re.compile(
     r"\\begin\{(?P<name>quote|quotation)\}(?P<body>.*?)\\end\{(?P=name)\}",
     re.DOTALL,
@@ -29,8 +29,8 @@ _TEX_QUOTE_RE = re.compile(
 _TEX_CITE_RE = re.compile(
     r"\\[A-Za-z]*cite[A-Za-z]*\*?\s*(?P<notes>(?:\[[^\]]*\]\s*)*)\{(?P<keys>[^}]*)\}"
 )
-# The text before a quote block ends at a blank line or at another environment.
-_TEX_PARAGRAPH_END_RE = re.compile(r"\n[^\S\n]*\n|\\(?:begin|end)\{[^}]*\}")
+# The text before a quote block ends at a blank line, an item, or another environment.
+_TEX_PARAGRAPH_END_RE = re.compile(r"\n[^\S\n]*\n|\\item\b|\\(?:begin|end)\{[^}]*\}")
 _TEX_PAGE_RE = re.compile(
     r"\bpp?\.?\s*(?P<first>\d+)(?:\s*[-\u2013]+\s*(?P<last>\d+))?"
 )
@@ -38,8 +38,9 @@ _TEX_TEXT = [
     (re.compile(pattern), text)
     for pattern, text in (
         (r"\\l?dots\b\s*", "\u2026"),
+        (r"\\(?:text)?degree\b(?:\s*\{\s*\}|[^\S\n]*)", "\u00b0"),
         (r"\\(?:emph|text[a-z]+)\s*(?=\{)", ""),
-        (r"\\times\b\s*", "\u00d7"),
+        (r"\\times\b", "\u00d7"),
         (r"~|\\[\\,;: ]", " "),
         (r"(?<!\\)[{}$]", ""),
         (r"\\([%&$#_{}])", r"\1"),
@@ -52,8 +53,12 @@ _TEX_TEXT = [
 ]
 
 _BIB_ENTRY_RE = re.compile(r"^\s*@\w+\s*\{\s*(?P<key>[^\s,]+)\s*,", re.MULTILINE)
-_BIB_FILE_RE = re.compile(r"^\s*file\s*=\s*(?P<value>.*)$", re.MULTILINE)
-_PDF_FILE_RE = re.compile(r"[^:;{}\"]+\.pdf\b", re.IGNORECASE)
+_BIB_FILE_RE = re.compile(
+    r"(?:^|,)\s*file\s*=\s*(?:\{(?P<braced>[^}]*)\}|\"(?P<quoted>[^\"]*)\")",
+    re.IGNORECASE | re.MULTILINE,
+)
+_JABREF_COLON_RE = re.compile(r":(?![\\/])")
+_BIB_ENTRY_END_RE = re.compile(r"(?:\.\w{2,5}|:(?![\\/])[^:]+)$")
 
 _Library = Callable[[str], tuple[list[str], str]]
 
@@ -147,11 +152,14 @@ def _markdown_cells(lines: Iterable[tuple[int, str]]) -> Iterator[tuple[int, str
     """Yield the uncommented Markdown cells of a percent-format script."""
     in_markdown = False
     for number, line in lines:
-        if line.startswith("# %%"):
+        if line.startswith(("# %%", "#%%")):
             in_markdown = "[markdown]" in line
             yield number, ""
-        elif in_markdown and line.startswith("#"):
-            yield number, line[1:].removeprefix(" ")
+        elif in_markdown:
+            if line.startswith("#"):
+                yield number, line[1:].removeprefix(" ")
+            elif not line.strip():
+                yield number, ""
 
 
 @dataclass(frozen=True)
@@ -170,13 +178,13 @@ class _TexQuote:
 
 
 def _tex_quotes(text: str) -> Iterator[_TexQuote]:
-    text = _TEX_COMMENT_RE.sub("", text)
+    text = _TEX_COMMENT_RE.sub(r"\1", text)
     for block in _TEX_QUOTE_RE.finditer(text):
-        body, citations = _tex_text(block.group("body"))
+        body, citations, originals = _tex_text(block.group("body"))
         before = _TEX_PARAGRAPH_END_RE.split(text[: block.start()].rstrip())[-1]
         # Only a page citation introduces the quotation; others support the prose.
         introduced = [c for c in _tex_text(before)[1] if c.first is not None]
-        for quote, offset, own in split_quotations(body, citations):
+        for quote, offset, own in split_quotations(body, citations, originals):
             start = offset or len(body) - len(body.lstrip())
             line = 1 + text.count("\n", 0, block.start("body"))
             line += body.count("\n", 0, start)
@@ -184,9 +192,10 @@ def _tex_quotes(text: str) -> Iterator[_TexQuote]:
             yield _TexQuote(quote, line, marked, own or introduced)
 
 
-def _tex_text(tex: str) -> tuple[str, list[_TexCitation]]:
+def _tex_text(tex: str) -> tuple[str, list[_TexCitation], list[str]]:
     """Convert LaTeX to plain text with one ``SOURCE_MARK`` for each citation."""
-    citations = []
+    citations: list[_TexCitation] = []
+    originals: list[str] = []
 
     def cite(match: re.Match[str]) -> str:
         notes = re.findall(r"\[([^\]]*)\]", match.group("notes"))
@@ -194,14 +203,15 @@ def _tex_text(tex: str) -> tuple[str, list[_TexCitation]]:
         page = _TEX_PAGE_RE.search(note)
         first = int(page["first"]) if page else None
         last = int(page["last"] or page["first"]) if page else None
-        keys = [key.strip() for key in match.group("keys").split(",")]
+        keys = [key.strip() for key in match.group("keys").split(",") if key.strip()]
         citations.extend(_TexCitation(key, first, last) for key in keys)
+        originals.extend([match.group(0)] + [""] * max(len(keys) - 1, 0))
         return SOURCE_MARK * len(keys)
 
     text = _TEX_CITE_RE.sub(cite, tex)
     for pattern, replacement in _TEX_TEXT:
         text = pattern.sub(replacement, text)
-    return text, citations
+    return text, citations, originals
 
 
 def _verify_tex_quote(
@@ -273,6 +283,28 @@ def _pages_printing(conn, source_path: str, number: int) -> list[int]:
     return at_edge or alone
 
 
+def _bib_pdf_paths(value: str) -> Iterator[Path]:
+    """Extract PDF paths from a BibTeX ``file`` field value."""
+    entries: list[str] = []
+    for chunk in value.split(";"):
+        # Rejoin a `;` that occurred inside a filename rather than between attachments.
+        if entries and not _BIB_ENTRY_END_RE.search(entries[-1].strip()):
+            entries[-1] = f"{entries[-1]};{chunk}"
+        else:
+            entries.append(chunk)
+    for entry in entries:
+        entry = entry.strip()
+        if not entry:
+            continue
+        # JabRef / Zotero triples use description:path:mime (keeping Windows C:\...).
+        segments = _JABREF_COLON_RE.split(entry)
+        if len(segments) >= 3:
+            entry = segments[1].strip()
+        entry = entry.replace("\\", "/")
+        if entry.lower().endswith(".pdf"):
+            yield Path(entry)
+
+
 def _load_library(conn, bib_paths: Sequence[Path]) -> _Library:
     """Return a function that finds the indexed PDFs of a BibTeX key.
 
@@ -292,9 +324,10 @@ def _load_library(conn, bib_paths: Sequence[Path]) -> _Library:
         ends = [entry.start() for entry in entries[1:]] + [len(text)]
         for entry, end in zip(entries, ends, strict=True):
             files = attached.setdefault(entry.group("key"), [])
-            for field_match in _BIB_FILE_RE.finditer(text, entry.end(), end):
-                for name in _PDF_FILE_RE.findall(field_match.group("value")):
-                    files.append(Path(bib_path).parent / name.strip())
+            for field_match in _BIB_FILE_RE.finditer(text, entry.end() - 1, end):
+                value = field_match.group("braced") or field_match.group("quoted") or ""
+                for path in _bib_pdf_paths(value):
+                    files.append(Path(bib_path).parent / path)
 
     def find(key: str) -> tuple[list[str], str]:
         if key not in attached:

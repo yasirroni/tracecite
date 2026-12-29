@@ -101,6 +101,15 @@ def test_verify_quote_folds_quote_marks_and_case_but_not_words(
         ("better utiliz ...", "not-found"),
         ("better utiliz", "not-found"),
         ("etter utilization of aggregate storage", "not-found"),
+        ("uti", "not-found"),
+        ("lization", "not-found"),
+        ("816 MW", "not-found"),
+        ("3", "not-found"),
+        ("4 GW", "not-found"),
+        ("2\u00b0C", "not-found"),
+        ("3,816 MW", "exact"),
+        ("0.4 GW", "exact"),
+        ("\u22122\u00b0C", "exact"),
         ("events in 2025-2", "not-found"),
         ("Plan for bett", "not-found"),
         ("better utilisation of aggregate storage", "not-found"),
@@ -115,7 +124,7 @@ def test_verify_quote_reads_line_end_hyphens_and_marked_omissions(
     build_markdown(
         corpus_dir / "wrapped.md",
         "Plan for better uti-\nlization of aggre\u00ad\ngate storage during load-\n"
-        "shedding events in 2025-\n26 only.\n",
+        "shedding events in 2025-\n26 only, adding 3,816 MW and 0.4 GW at \u22122\u00b0C.\n",
     )
     write_manifest(manifest_path, {"wrapped.md": "wrapped.md"})
     sync_module.sync(corpus_dir, manifest_path, database_path, embedder=make_embedder())
