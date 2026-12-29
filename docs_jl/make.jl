@@ -188,6 +188,7 @@ if !isempty(julia_tutorials)
     ]
     push!(pages, "Tutorials" => tutorial_pages)
 end
+push!(pages, "Contributing" => "guide/contributing.md")
 
 try
     makedocs(

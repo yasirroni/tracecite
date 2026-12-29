@@ -73,4 +73,6 @@ website:
       section: Tutorials
     - href: examples/literate_documenter/index.md
       text: Literate and Documenter fixture
+    - href: guide/contributing.md
+      text: Contributing
     style: docked
