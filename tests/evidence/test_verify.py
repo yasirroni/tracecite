@@ -110,6 +110,14 @@ def test_verify_quote_folds_quote_marks_and_case_but_not_words(
         ("3,816 MW", "exact"),
         ("0.4 GW", "exact"),
         ("\u22122\u00b0C", "exact"),
+        # A capital after a line-end hyphen can start a sentence of the next column.
+        ("This study compares", "exact"),
+        ("this study compares", "normalised"),
+        ("Prices in the mar", "not-found"),
+        ("Bogong-Mackay line", "normalised"),
+        # Some PDFs print another hyphen character.
+        ("system load-shedding costs", "normalised"),
+        ("tem load", "not-found"),
         ("events in 2025-2", "not-found"),
         ("Plan for bett", "not-found"),
         ("better utilisation of aggregate storage", "not-found"),
@@ -124,7 +132,9 @@ def test_verify_quote_reads_line_end_hyphens_and_marked_omissions(
     build_markdown(
         corpus_dir / "wrapped.md",
         "Plan for better uti-\nlization of aggre\u00ad\ngate storage during load-\n"
-        "shedding events in 2025-\n26 only, adding 3,816 MW and 0.4 GW at \u22122\u00b0C.\n",
+        "shedding events in 2025-\n26 only, adding 3,816 MW and 0.4 GW at \u22122\u00b0C.\n"
+        "Prices in the mar-\n\nThis study compares sys\u2010\ntem load\u2011shedding costs "
+        "of the Bogong-\nMackay line.\n",
     )
     write_manifest(manifest_path, {"wrapped.md": "wrapped.md"})
     sync_module.sync(corpus_dir, manifest_path, database_path, embedder=make_embedder())
@@ -389,6 +399,7 @@ def test_code_and_comments_are_ignored_by_citation_scanner(
         "    Hidden [indented][I].\n\n"
         "`  Hidden [inline][IC]  `\n\n"
         "`array`[0]: the first value, and [1]`x`[2]\n\n"
+        "`<!--` opens a comment.\n\n"
         "~Visible [tilde prose][TILDE]~\n"
         "`Hidden [long closer][LONG]``\n"
         "``Hidden [short closer][SHORT]`\n"

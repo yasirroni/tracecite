@@ -153,7 +153,7 @@ BIB = """
   file = {update.pdf:files/12/other.pdf:application/pdf}
 }
 @misc{zotero_2024,
-  file = {Snapshot:/home/someone/a.html:text/html;Full Text PDF:/home/someone/update.pdf:application/pdf}
+  file = {Snapshot:/home/someone/a.html:text/html;arXiv\\:1706 PDF:/home/someone/update.pdf:application/pdf}
 }
 @misc{jabref_2024,
   file = {:/home/someone/update.pdf:PDF}
@@ -162,7 +162,7 @@ BIB = """
   file = {{update.pdf}}
 }
 @misc{zotero_semicolon_2024,
-  file = {Full Text PDF:files/12/Part A; Part B.pdf:application/pdf;Snapshot:files/13/page:text/html}
+  file = {Full Text PDF:files/12/Part A\\; Part B.pdf:application/pdf;Snapshot:files/13/page:text/html}
 }
 @misc{semicolon_2024,
   File = {
@@ -192,6 +192,8 @@ TEX_QUOTE = "``Storage shifts energy from noon to evening''"
             r"``2 \times 3 = 6\textdegree{}C'' \cite[p.~1]{review_2024}",
             ("exact", 3),
         ),
+        # A command that prints a symbol is not deleted.
+        (r"``\textless{}energy from noon'' \cite[p.~1]{review_2024}", ("not-found", 1)),
         # TeX ignores the spaces of a formula.
         (r"``$2\times 3$ ='' \cite[p.~1]{review_2024}", ("normalised", 3)),
         (r"``$2\times3$ ='' \cite[p.~1]{review_2024}", ("normalised", 3)),

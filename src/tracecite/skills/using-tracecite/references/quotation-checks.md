@@ -7,7 +7,7 @@ These rules apply to `verify quote`, `verify files`, and `verify report`. A chec
 `tracecite verify quote <source-path> <physical-page> <quote>` checks, in order:
 
 1. an exact substring match against `pages.text`;
-2. a normalised match that collapses all whitespace, straightens curly single and double quotes, treats `º` as `°`, ignores spaces around `×`, folds case, and drops soft hyphens, against the page text normalised the same way;
+2. a normalised match that collapses all whitespace, straightens curly single and double quotes, treats `º` as `°` and the hyphens `‐` and `‑` as `-`, ignores spaces around `×`, folds case, and drops soft hyphens, against the page text normalised the same way;
 3. otherwise `not-found`.
 
 The normalised match also resolves two things the page text leaves open:
@@ -15,7 +15,7 @@ The normalised match also resolves two things the page text leaves open:
 - A hyphen at a line end matches a hyphen, or nothing between two letters. `uti-` + `lization` matches `utilization`, and `load-` + `shedding` matches `load-shedding`. A number range such as `10-` + `20` matches only with its hyphen.
 - A marked omission in the quotation stands for any whole words, but the passages around it must all occur, in order, on the cited pages. The marks are `...` and `…`, alone or in square brackets, and `\ldots` or `\dots` in LaTeX.
 
-A changed word never matches. Neither end of a quotation may cut a word, a line-wrapped word, or a number across `,` or `.`, or drop a `-`, `−`, or `+` sign before a digit, also in an `exact` match: `66` does not match `366`, `816` does not match `3,816`, `4` does not match `0.4`, and `2°C` does not match `−2°C`. A contiguous page range such as `4-5` checks a quotation that crosses a page break. The check ignores chunk boundaries, so a quotation can span two chunks.
+A changed word never matches. Neither end of a quotation may cut a word, a line-wrapped word, or a number across `,` or `.`, or drop a `-`, `−`, or `+` sign before a digit, also in an `exact` match: `66` does not match `366`, `816` does not match `3,816`, `4` does not match `0.4`, and `2°C` does not match `−2°C`. A full stop or comma typed after the last digit ends the number, so `rise to 3.` does match `rise to 3.7 GW`. A contiguous page range such as `4-5` checks a quotation that crosses a page break. The check ignores chunk boundaries, so a quotation can span two chunks.
 
 `scientific-caveats.md` lists wrong quotations that pass and correct quotations that fail.
 

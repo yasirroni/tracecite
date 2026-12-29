@@ -31,8 +31,9 @@ The check converts the commands in the first row. It compares every other comman
 
 | Commands | Result |
 |---|---|
-| `\emph{}`, `\textit{}`, `\textsubscript{}`, `\textsuperscript{}`, and other `\text...{}`; `\degree`, `\textdegree`, `\times`, `\ldots`, and `\dots`; `~`, `\,`, `\;`, and `\:`; `\%`, `\&`, `\$`, `\#`, and `\_`; `--`, `---`, and LaTeX quotation marks | Compared as plain text. `CO\textsubscript{2}` matches `CO2`. |
+| `\emph{}`, `\textit{}`, `\textsubscript{}`, `\textsuperscript{}`, and other `\text...{}` commands around text; `\degree`, `\textdegree`, `\times`, `\ldots`, and `\dots`; `~`, `\,`, `\;`, and `\:`; `\%`, `\&`, `\$`, `\#`, and `\_`; `--`, `---`, and LaTeX quotation marks | Compared as plain text. `CO\textsubscript{2}` matches `CO2`. |
 | `\SI{5}{GW}`, `\qty{5}{GW}` | Fails. Type `5~GW`. |
+| `\textgreater{}`, `\textless{}`, `\textminus{}`, and other commands that print a symbol | Fails. Type `$>$`, `$<$`, or the character itself, such as `−`. |
 | `$^{\circ}$` | Fails. Type `°`, `\degree`, or `\textdegree`. |
 | `CO$_2$`, `m$^3$` | Fails. Type `CO\textsubscript{2}` and `m\textsuperscript{3}`. |
 | `$-2$` | Fails if the page prints a minus sign (`−2`). Type `−` if the document compiles with it; otherwise check the sentence with `verify quote`. |

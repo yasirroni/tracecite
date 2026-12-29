@@ -32,8 +32,12 @@ _HEADING_OR_RULE_RE = re.compile(r"^\s{0,3}(?:#{1,6}\s|[-*_](?:\s*[-*_]){2,}\s*$
 # Stands for a hyphen that ends a line of page text. The text does not say whether
 # the hyphen belongs to the word ("load-shedding") or only splits it ("uti-lization").
 _BREAK = "\x00"
-_LINE_END_HYPHEN_RE = re.compile(r"[-\xad](?<=\w.)[^\S\n]*\n\s*(?=\w)")
-_LINE_END_BEFORE_RE = re.compile(r"[^\W\d_][-\xad][^\S\n]*\n\s*$")
+# The same before a capital, which can also start a sentence in the next column.
+_CAPITAL_BREAK = "\x01"
+_ANY_BREAK = f"[{_BREAK}{_CAPITAL_BREAK}]"
+_HYPHEN = "[-\xad\u2010\u2011]"
+_LINE_END_HYPHEN_RE = re.compile(rf"{_HYPHEN}(?<=\w.)[^\S\n]*\n\s*(?=(\w))")
+_LINE_END_BEFORE_RE = re.compile(rf"[^\W\d_]{_HYPHEN}[^\S\n]*\n\s*$")
 _SOFT_HYPHEN_RE = re.compile(r"\xad(?:[^\S\n]*\n\s*)?")
 _WORD_HYPHEN_RE = re.compile(r"((?<=\w)- ?(?=\w))")
 _BETWEEN_LETTERS_RE = re.compile(r"(?<=[^\W\d_])(?=[^\W\d_])")
@@ -42,13 +46,16 @@ _OMISSION_RE = re.compile(r"\s*(?:\[(?:\.{3}|\u2026)\]|\.{3}|\u2026)\s*")
 # including signs, thousands/decimal separators, and line-wrapped words.
 _START_EDGE = r"(?!(?<=\w)\w|(?<=\d[.,])\d|(?<=[-\u2212+])\d|(?<=\x00)[^\W\d_])"
 _END_EDGE = (
-    r"(?!(?<=\w)\w|(?<=\d)[.,]\d|(?<=[^\W\d_])(?:\x00|[-\xad][^\S\n]*\n\s*[^\W\d_]))"
+    r"(?!(?<=\w)\w|(?<=\d)[.,]\d"
+    rf"|(?<=[^\W\d_])(?:{_ANY_BREAK}|{_HYPHEN}[^\S\n]*\n\s*[^\W\d_]))"
 )
 _START_EDGE_RE = re.compile(_START_EDGE)
 _END_EDGE_RE = re.compile(_END_EDGE)
 _FENCE_RE = re.compile(r"^\s{0,3}(?P<marker>`{3,}|~{3,})(?P<suffix>.*)$")
-_STRAIGHT_QUOTES = str.maketrans(
+_PLAIN_MARKS = str.maketrans(
     {
+        "\u2010": "-",
+        "\u2011": "-",
         "\u2018": "'",
         "\u2019": "'",
         "\u201a": "'",
@@ -82,8 +89,8 @@ def verify_quote(
     break matches after normalisation. The result reports the first page, and
     ``page-not-indexed`` when any page in the range is not indexed.
 
-    ``normalised`` ignores differences in whitespace, curly quote marks, degree
-    signs, case, spaces around a multiplication sign, and hyphens at line ends. A
+    ``normalised`` ignores differences in whitespace, curly quote marks, hyphen and
+    degree characters, case, spaces around a multiplication sign, and hyphens at line ends. A
     marked omission (``...`` or ``[...]``) may stand for any whole words, but the
     passages around it must follow in order.
     """
@@ -109,7 +116,7 @@ def verify_quote(
     if _contains(page_text, quote):
         return result("exact")
     folded_quote = _fold_quote_text(quote)
-    folded_page = _fold_quote_text(_LINE_END_HYPHEN_RE.sub(_BREAK, page_text))
+    folded_page = _fold_quote_text(_mark_line_end_hyphens(page_text))
     if _contains(folded_page, folded_quote):
         return result("normalised")
     # The pattern is slower than the comparison above, which settles most quotations.
@@ -130,7 +137,7 @@ def _contains(text: str, passage: str) -> bool:
             and _END_EDGE_RE.match(text, start + len(passage))
             and not (
                 start
-                and text[start].isalpha()
+                and text[start].islower()
                 and _LINE_END_BEFORE_RE.search(text[:start])
             )
         ):
@@ -139,26 +146,32 @@ def _contains(text: str, passage: str) -> bool:
     return False
 
 
+def _mark_line_end_hyphens(text: str) -> str:
+    return _LINE_END_HYPHEN_RE.sub(
+        lambda match: _CAPITAL_BREAK if match[1].isupper() else _BREAK, text
+    )
+
+
 def _fold_quote_text(text: str) -> str:
     """Collapse whitespace, unify look-alike marks, drop soft hyphens, and fold case."""
     text = normalise_text(_SOFT_HYPHEN_RE.sub("", text))
     # Many PDFs print the ordinal sign where an author types a degree sign.
     text = text.replace("\u00ba", "\u00b0")
     text = text.replace(" \u00d7", "\u00d7").replace("\u00d7 ", "\u00d7")
-    return text.translate(_STRAIGHT_QUOTES).casefold()
+    return text.translate(_PLAIN_MARKS).casefold()
 
 
 def _passage_pattern(passage: str) -> str:
-    """Match a passage in page text whose line-end hyphens are ``_BREAK``.
+    """Match a passage in page text whose line-end hyphens are marked.
 
     A line-end hyphen matches a hyphen of the passage, or nothing between two
     letters. Between digits it never matches nothing, so 10-20 is not 1020.
     """
     # The capturing split puts each hyphen of the passage at an odd index.
     return "".join(
-        f"(?:{re.escape(part)}|{_BREAK})"
+        f"(?:{re.escape(part)}|{_ANY_BREAK})"
         if index % 2
-        else _BETWEEN_LETTERS_RE.sub(f"{_BREAK}?", re.escape(part))
+        else _BETWEEN_LETTERS_RE.sub(f"{_ANY_BREAK}?", re.escape(part))
         for index, part in enumerate(_WORD_HYPHEN_RE.split(passage))
     )
 
@@ -563,7 +576,10 @@ def _prose_lines(lines: Iterable[tuple[int, str]]) -> list[tuple[int, str]]:
                 line = line[end + 3 :]
                 in_comment = False
             else:
-                start = line.find("<!--")
+                # Code can name the mark without opening a comment.
+                start = _CODE_SPAN_RE.sub(lambda m: " " * len(m[0]), line).find("<!--")
+                if start < 0:
+                    break
                 end = line.find("-->", start + 4)
                 if end < 0:
                     line = line[:start]

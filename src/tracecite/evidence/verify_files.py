@@ -39,7 +39,8 @@ _TEX_TEXT = [
     for pattern, text in (
         (r"\\l?dots\b\s*", "\u2026"),
         (r"\\(?:text)?degree\b(?:\s*\{\s*\}|[^\S\n]*)", "\u00b0"),
-        (r"\\(?:emph|text[a-z]+)\s*(?=\{)", ""),
+        # With empty braces, the command prints a symbol, so it stays and fails.
+        (r"\\(?:emph|text[a-z]+)\s*(?=\{(?!\s*\}))", ""),
         (r"\\times(?![A-Za-z])", "\u00d7"),
         (r"~|\\[\\,;: ]", " "),
         (r"(?<!\\)[{}$]", ""),
@@ -58,10 +59,13 @@ _BIB_FILE_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 # A path alone, or one between the description and the type that Zotero and JabRef add.
+# Both put a backslash before a ``;`` or ``:`` that belongs to one of these parts.
 _BIB_PDF_RE = re.compile(
-    r"(?:(?:[^:]{2,})?:)?(?P<path>(?:[A-Za-z]\\?:)?[^:]+\.pdf)(?::[^:]*)?",
+    r"(?:(?:(?:\\.|[^:\\]){2,})?:)?"
+    r"(?P<path>(?:[A-Za-z]:)?(?:\\.|[^:\\])+\.pdf)(?::[^:]*)?",
     re.IGNORECASE,
 )
+_BIB_ESCAPE_RE = re.compile(r"\\([^A-Za-z0-9.])")
 # An attachment ends with a file extension or a type, such as PDF or application/pdf.
 _BIB_ENTRY_END_RE = re.compile(r"(?:\.\w{2,5}|:[\w.+-]+(?:/[\w.+-]+)?)$")
 
@@ -291,7 +295,7 @@ def _pages_printing(conn, source_path: str, number: int) -> list[int]:
 def _bib_pdf_paths(value: str) -> Iterator[Path]:
     """Extract PDF paths from a BibTeX ``file`` field value."""
     entries: list[str] = []
-    for chunk in value.split(";"):
+    for chunk in re.split(r"(?<!\\);", value):
         # Rejoin a `;` that occurred inside a filename rather than between attachments.
         if entries and not _BIB_ENTRY_END_RE.search(entries[-1].strip()):
             entries[-1] = f"{entries[-1]};{chunk}"
@@ -299,7 +303,8 @@ def _bib_pdf_paths(value: str) -> Iterator[Path]:
             entries.append(chunk)
     for entry in entries:
         if match := _BIB_PDF_RE.fullmatch(entry.strip("{} \t\r\n")):
-            yield Path(match["path"].replace("\\", "/"))
+            path = _BIB_ESCAPE_RE.sub(r"\1", match["path"])
+            yield Path(path.replace("\\", "/"))
 
 
 def _load_library(conn, bib_paths: Sequence[Path]) -> _Library:
