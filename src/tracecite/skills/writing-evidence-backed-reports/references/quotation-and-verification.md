@@ -28,7 +28,7 @@ There is no `fuzzy` verifier state. Similarity search may help locate a passage,
 
 ## Batch-verifier boundary
 
-`tracecite verify files` checks only quotations, in Markdown, LaTeX, and Jupytext files. For a report, `tracecite verify report` checks reference definitions, source paths, local paths, indexed pages, and associated block quotations according to the shipped implementation. It does not establish that every analytical claim is supported.
+`tracecite verify files` checks quotations (and broken local reference-style `#page=N` links) in Markdown, LaTeX, and Jupytext files. For a report, `tracecite verify report` checks reference definitions, source paths, local paths, indexed pages, and associated block quotations according to the shipped implementation. It does not establish that every analytical claim is supported.
 
 Before acceptance, manually check:
 
