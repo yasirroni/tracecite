@@ -62,7 +62,8 @@ _BIB_PDF_RE = re.compile(
     r"(?:(?:[^:]{2,})?:)?(?P<path>(?:[A-Za-z]\\?:)?[^:]+\.pdf)(?::[^:]*)?",
     re.IGNORECASE,
 )
-_BIB_ENTRY_END_RE = re.compile(r"(?:\.\w{2,5}|:(?![\\/])[^:]+)$")
+# An attachment ends with a file extension or a type, such as PDF or application/pdf.
+_BIB_ENTRY_END_RE = re.compile(r"(?:\.\w{2,5}|:[\w.+-]+(?:/[\w.+-]+)?)$")
 
 _Library = Callable[[str], tuple[list[str], str]]
 

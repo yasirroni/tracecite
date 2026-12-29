@@ -161,6 +161,9 @@ BIB = """
 @misc{braces_2024,
   file = {{update.pdf}}
 }
+@misc{zotero_semicolon_2024,
+  file = {Full Text PDF:files/12/Part A; Part B.pdf:application/pdf;Snapshot:files/13/page:text/html}
+}
 @misc{semicolon_2024,
   File = {
     C:\\library\\Part A; Part B.pdf
@@ -197,6 +200,10 @@ TEX_QUOTE = "``Storage shifts energy from noon to evening''"
         (rf"{TEX_QUOTE} \cite[p.~1]{{braces_2024}}", ("exact", 1)),
         (
             r"``Semi;colon file text.'' \cite[p.~1]{semicolon_2024}",
+            ("exact", 1),
+        ),
+        (
+            r"``Semi;colon file text.'' \cite[p.~1]{zotero_semicolon_2024}",
             ("exact", 1),
         ),
         (
