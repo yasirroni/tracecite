@@ -165,7 +165,7 @@ tracecite verify quote reports/example.pdf 4-5 "Exact quotation" --database evid
 ```
 
 - `exact`: the quotation occurs verbatim.
-- `normalised`: matches after collapsing whitespace, straightening curly quotes and apostrophes, treating `º` as `°`, ignoring case, and joining words hyphenated at a line end. A marked omission (`...`, `[...]`, or `\ldots` in LaTeX) can stand for any words between two passages that both match, in order. Read the omitted words yourself: nothing checks that leaving them out keeps the meaning.
+- `normalised`: matches after collapsing whitespace, straightening curly quotes and apostrophes, treating `º` as `°`, ignoring case and spaces around `×`, and joining words hyphenated at a line end. A marked omission (`...`, `[...]`, or `\ldots` in LaTeX) can stand for any words between two passages that both match, in order. Read the omitted words yourself: nothing checks that leaving them out keeps the meaning.
 - `not-found`: anything else, including one changed word.
 - `page-not-indexed` or `source-not-indexed`: the page range or the source is not in the database; these exit 2, other failures exit 1.
 

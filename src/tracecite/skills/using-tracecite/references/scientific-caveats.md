@@ -6,17 +6,20 @@ A pass shows that the words are in the indexed text of the cited page. It does n
 
 | Quotation | The page prints | Status |
 |---|---|---|
+| `816 MW` | `3 816 MW`, with a space in the number | `exact` |
+| `2°C` | `–2°C` with an en dash, or `− 2°C` with a space | `exact` |
 | `10 mW` | `10 MW` | `normalised`, because case is ignored |
 | `provide this damping effect` | `do not provide this damping effect` | `exact` |
 | `there is ... enough supply` | `there is not enough supply` | `normalised` |
 
-Read the whole sentence on the page before you quote part of it. Compare each unit, qualifier, and scope condition with the page, and read the words that an omission leaves out.
+Read the whole sentence on the page before you quote part of it. Compare each number, sign, unit, qualifier, and scope condition with the page, and read the words that an omission leaves out.
 
 ## Correct quotations that fail
 
 | Cause | Action |
 |---|---|
 | The PDF text attaches a footnote number to a word (`models35`). | Compare with the page, and report that the check cannot confirm the quotation. Do not add the digits. |
+| A footnote number follows the full stop after a number (`2030.15`), and the quotation ends at `2030`. | Include the full stop: `2030.` |
 | Another character is typed: `CO₂` for `CO2`, `2006-07` for `2006–07`, or `-2°C` for `−2°C`. | Copy the text from `tracecite page`. |
 | A LaTeX command is not converted. | See `quotations-in-latex.md`. |
 | The PDF text of an equation is garbled. | Compare with the page render, and report that the check cannot confirm the quotation. |

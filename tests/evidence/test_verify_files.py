@@ -96,7 +96,12 @@ DEFINITION = "[r]: pdf/Annual%20Report.pdf#page=3\n"
             f'> "Losses are small." ({PAGE_3} and {UPDATE_1})\n',
             [(1, "not-found", 1)],
         ),
-        # Two PDF links before a quote are ambiguous even when one is broken.
+        # Only a page link before a quotation names its page.
+        (
+            f"With m[i][j], the [report](pdf/update.pdf) ({PAGE_3}) says:\n\n> {QUOTE}\n",
+            [(3, "exact", 3)],
+        ),
+        # Two page links before a quotation are ambiguous even when one is broken.
         (
             f"See {PAGE_3} and [p. 9](pdf/missing.pdf#page=9):\n\n> {QUOTE}\n",
             [(3, "structural-error", 0)],
@@ -116,7 +121,8 @@ DEFINITION = "[r]: pdf/Annual%20Report.pdf#page=3\n"
         (f"> {QUOTE} ([`Sheet!B3`](sheet.md))\n", [(1, "skipped", 0)]),
         (f"> {QUOTE} (`Sheet!B3`)\n", [(1, "skipped", 0)]),
         (f"> {QUOTE} ([p. 3](https://x.org/a.pdf#page=3))\n", [(1, "skipped", 0)]),
-        (f"See [site](https://x.org):\n\n> {QUOTE}\n", [(3, "skipped", 0)]),
+        # An ordinary link in the text before does not excuse a missing citation.
+        (f"See [site](https://x.org):\n\n> {QUOTE}\n", [(3, "structural-error", 0)]),
         ("See m[i][j].\n\n> **Note:** a callout.\n", [(3, "skipped", 0)]),
     ],
 )
@@ -146,6 +152,15 @@ BIB = """
 @misc{unindexed_2024,
   file = {update.pdf:files/12/other.pdf:application/pdf}
 }
+@misc{zotero_2024,
+  file = {Snapshot:/home/someone/a.html:text/html;Full Text PDF:/home/someone/update.pdf:application/pdf}
+}
+@misc{jabref_2024,
+  file = {:/home/someone/update.pdf:PDF}
+}
+@misc{braces_2024,
+  file = {{update.pdf}}
+}
 @misc{semicolon_2024,
   File = {
     C:\\library\\Part A; Part B.pdf
@@ -174,6 +189,12 @@ TEX_QUOTE = "``Storage shifts energy from noon to evening''"
             r"``2 \times 3 = 6\textdegree{}C'' \cite[p.~1]{review_2024}",
             ("exact", 3),
         ),
+        # TeX ignores the spaces of a formula.
+        (r"``$2\times 3$ ='' \cite[p.~1]{review_2024}", ("normalised", 3)),
+        (r"``$2\times3$ ='' \cite[p.~1]{review_2024}", ("normalised", 3)),
+        (rf"{TEX_QUOTE} \cite[p.~1]{{zotero_2024}}", ("exact", 1)),
+        (rf"{TEX_QUOTE} \cite[p.~1]{{jabref_2024}}", ("exact", 1)),
+        (rf"{TEX_QUOTE} \cite[p.~1]{{braces_2024}}", ("exact", 1)),
         (
             r"``Semi;colon file text.'' \cite[p.~1]{semicolon_2024}",
             ("exact", 1),

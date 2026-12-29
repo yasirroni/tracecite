@@ -40,7 +40,7 @@ _TEX_TEXT = [
         (r"\\l?dots\b\s*", "\u2026"),
         (r"\\(?:text)?degree\b(?:\s*\{\s*\}|[^\S\n]*)", "\u00b0"),
         (r"\\(?:emph|text[a-z]+)\s*(?=\{)", ""),
-        (r"\\times\b", "\u00d7"),
+        (r"\\times(?![A-Za-z])", "\u00d7"),
         (r"~|\\[\\,;: ]", " "),
         (r"(?<!\\)[{}$]", ""),
         (r"\\([%&$#_{}])", r"\1"),
@@ -57,7 +57,11 @@ _BIB_FILE_RE = re.compile(
     r"(?:^|,)\s*file\s*=\s*(?:\{(?P<braced>[^}]*)\}|\"(?P<quoted>[^\"]*)\")",
     re.IGNORECASE | re.MULTILINE,
 )
-_JABREF_COLON_RE = re.compile(r":(?![\\/])")
+# A path alone, or one between the description and the type that Zotero and JabRef add.
+_BIB_PDF_RE = re.compile(
+    r"(?:(?:[^:]{2,})?:)?(?P<path>(?:[A-Za-z]\\?:)?[^:]+\.pdf)(?::[^:]*)?",
+    re.IGNORECASE,
+)
 _BIB_ENTRY_END_RE = re.compile(r"(?:\.\w{2,5}|:(?![\\/])[^:]+)$")
 
 _Library = Callable[[str], tuple[list[str], str]]
@@ -205,7 +209,7 @@ def _tex_text(tex: str) -> tuple[str, list[_TexCitation], list[str]]:
         last = int(page["last"] or page["first"]) if page else None
         keys = [key.strip() for key in match.group("keys").split(",") if key.strip()]
         citations.extend(_TexCitation(key, first, last) for key in keys)
-        originals.extend([match.group(0)] + [""] * max(len(keys) - 1, 0))
+        originals.extend(([match.group(0)] + [""] * len(keys))[: len(keys)])
         return SOURCE_MARK * len(keys)
 
     text = _TEX_CITE_RE.sub(cite, tex)
@@ -293,16 +297,8 @@ def _bib_pdf_paths(value: str) -> Iterator[Path]:
         else:
             entries.append(chunk)
     for entry in entries:
-        entry = entry.strip()
-        if not entry:
-            continue
-        # JabRef / Zotero triples use description:path:mime (keeping Windows C:\...).
-        segments = _JABREF_COLON_RE.split(entry)
-        if len(segments) >= 3:
-            entry = segments[1].strip()
-        entry = entry.replace("\\", "/")
-        if entry.lower().endswith(".pdf"):
-            yield Path(entry)
+        if match := _BIB_PDF_RE.fullmatch(entry.strip("{} \t\r\n")):
+            yield Path(match["path"].replace("\\", "/"))
 
 
 def _load_library(conn, bib_paths: Sequence[Path]) -> _Library:

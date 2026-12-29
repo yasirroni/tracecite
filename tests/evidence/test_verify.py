@@ -388,6 +388,7 @@ def test_code_and_comments_are_ignored_by_citation_scanner(
         "Still hidden [fenced tilde 2][FT2].\n~~~\n\n"
         "    Hidden [indented][I].\n\n"
         "`  Hidden [inline][IC]  `\n\n"
+        "`array`[0]: the first value, and [1]`x`[2]\n\n"
         "~Visible [tilde prose][TILDE]~\n"
         "`Hidden [long closer][LONG]``\n"
         "``Hidden [short closer][SHORT]`\n"

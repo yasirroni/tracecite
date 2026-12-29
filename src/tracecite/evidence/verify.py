@@ -83,8 +83,9 @@ def verify_quote(
     ``page-not-indexed`` when any page in the range is not indexed.
 
     ``normalised`` ignores differences in whitespace, curly quote marks, degree
-    signs, case, and hyphens at line ends. A marked omission (``...`` or ``[...]``) may
-    stand for any whole words, but the passages around it must follow in order.
+    signs, case, spaces around a multiplication sign, and hyphens at line ends. A
+    marked omission (``...`` or ``[...]``) may stand for any whole words, but the
+    passages around it must follow in order.
     """
     last_page = first_page if last_page is None else last_page
 
@@ -143,6 +144,7 @@ def _fold_quote_text(text: str) -> str:
     text = normalise_text(_SOFT_HYPHEN_RE.sub("", text))
     # Many PDFs print the ordinal sign where an author types a degree sign.
     text = text.replace("\u00ba", "\u00b0")
+    text = text.replace(" \u00d7", "\u00d7").replace("\u00d7 ", "\u00d7")
     return text.translate(_STRAIGHT_QUOTES).casefold()
 
 
@@ -371,12 +373,13 @@ def verify_markdown(
     or that states another kind of source, gets the status ``skipped``.
     """
     prose = _prose_lines(lines)
-    unquoted_code = [(number, _CODE_SPAN_RE.sub("", line)) for number, line in prose]
-    definitions, parse_issues, defined = _parse_definitions(unquoted_code)
+    # A mark stays where code was, so that the text around it does not form a label.
+    without_code = [(number, _CODE_SPAN_RE.sub("``", line)) for number, line in prose]
+    definitions, parse_issues, defined = _parse_definitions(without_code)
     result = ReportVerification(definitions=definitions)
     result.citation_issues.extend(parse_issues)
     first_use: dict[str, int] = {}
-    for number, line in unquoted_code:
+    for number, line in without_code:
         for match in _CITATION_RE.finditer(line):
             first_use.setdefault(match.group("key"), number)
     result.citation_keys_used = set(first_use)
@@ -410,6 +413,9 @@ def verify_markdown(
         if not marked:
             # Prose such as m[i][j] looks like a citation with an undefined label.
             cited = [source for source in cited if source.page]
+        elif not own:
+            # A page link introduces the quotation; a link to the whole PDF does not.
+            cited = [source for source in cited if source.page] or cited
         if not cited:
             if sources or not marked:
                 return QuoteVerification("skipped", 0, quote, line=line)
@@ -468,9 +474,7 @@ def verify_markdown(
         if line.strip() == "":
             paragraph_break_pending = True
             continue
-        cited = [
-            s for s in _sources_in(line, defined)[0] if s.path or s.page is not None
-        ]
+        cited = [s for s in _sources_in(line, defined)[0] if s.page is not None]
         if _HEADING_OR_RULE_RE.match(line):
             paragraph = []
         elif paragraph_break_pending or _LIST_ITEM_RE.match(line):
