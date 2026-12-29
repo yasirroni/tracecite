@@ -227,4 +227,8 @@ Rerunning it replaces the copies with the installed version's skills.
 
 ## Contributing
 
+<!-- TODO:
+In docs/guide/contributing.md, explain the expected `[WARNING] Could not fetch resource`
+-->
+
 Development setup, documentation builds, linting, and tests are in the [Contributing guide](https://yasirroni.github.io/tracecite/guide/contributing.html).

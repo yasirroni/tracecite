@@ -31,10 +31,6 @@ uv run tracecite-docs build docs_quarto_py --only python
 uv run tracecite-docs build docs_quarto_jl --only julia
 ```
 
-<!-- TODO:
-Explain the expected `[WARNING] Could not fetch resource`
--->
-
 Without Julia, the builder names each Julia source it skips and renders the Python overlay, leaving Julia sources untouched. `--only python` or `--only julia` builds one language.
 
 `docs/examples/report-adoption/aemo-isp-comparison/` is a complete author -> check -> index -> search -> doctor -> publish-only example using two AEMO Integrated System Plan reports.
