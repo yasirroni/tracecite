@@ -31,10 +31,16 @@ def _require(value, flag: str):
 
 
 @contextmanager
-def _database(database: Path | None, *, read_only: bool = True):
+def _database(
+    database: Path | None, *, read_only: bool = True, load_vectors: bool = True
+):
     """Open an existing database, check its schema, and close it on exit."""
     with closing(
-        schema.connect_existing(_require(database, "--database"), read_only=read_only)
+        schema.connect_existing(
+            _require(database, "--database"),
+            read_only=read_only,
+            load_vectors=load_vectors,
+        )
     ) as conn:
         schema.ensure_schema(conn)
         yield conn
@@ -397,7 +403,7 @@ def _ranked_results(conn, limit, fts_rank, vector_rank):
 def cmd_search(args: argparse.Namespace) -> int:
     from .page_output import page_assets_for
 
-    with _database(args.database) as conn:
+    with _database(args.database, load_vectors=not args.lexical_only) as conn:
         model_cache_dir = (
             args.model_cache_dir or Path(args.database).resolve().parent / "model-cache"
         )
@@ -437,7 +443,7 @@ def cmd_page(args: argparse.Namespace) -> int:
         resolve_page_selection,
     )
 
-    with _database(args.database) as conn:
+    with _database(args.database, load_vectors=False) as conn:
         source_path, source_row = _indexed_source(conn, args)
         if source_row is None:
             print(f"not-found: {source_path} page {args.page or 1}", file=sys.stderr)
@@ -490,7 +496,7 @@ def cmd_page(args: argparse.Namespace) -> int:
 def cmd_extract_pages(args: argparse.Namespace) -> int:
     from .page_extraction import extract_pages
 
-    with _database(args.database) as conn:
+    with _database(args.database, load_vectors=False) as conn:
         root = Path(args.root or Path.cwd()).resolve()
         result = extract_pages(conn, root, args.source_path, args.page, args.output_dir)
         print(
@@ -521,7 +527,7 @@ def cmd_verify_quote(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    with _database(args.database) as conn:
+    with _database(args.database, load_vectors=False) as conn:
         source_path, source_row = _indexed_source(conn, args)
         if source_row is None:
             print(f"tracecite: {source_path} is not indexed", file=sys.stderr)
@@ -559,7 +565,7 @@ def _quote_json(result) -> dict:
 def cmd_verify_report(args: argparse.Namespace) -> int:
     from . import verify
 
-    with _database(args.database) as conn:
+    with _database(args.database, load_vectors=False) as conn:
         result = verify.verify_report(
             conn,
             args.report_path,
@@ -587,7 +593,7 @@ def cmd_verify_report(args: argparse.Namespace) -> int:
 def cmd_verify_files(args: argparse.Namespace) -> int:
     from . import verify_files
 
-    with _database(args.database) as conn:
+    with _database(args.database, load_vectors=False) as conn:
         files = verify_files.verify_files(
             conn,
             verify_files.files_under(args.paths, args.ext),

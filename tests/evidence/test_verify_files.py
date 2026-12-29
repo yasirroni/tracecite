@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from contextlib import closing
 from pathlib import Path
 
@@ -288,3 +289,10 @@ def test_setup_errors_exit_2(args, workspace, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.startswith("tracecite: ")
+
+
+def test_verify_files_needs_no_evidence_dependencies(workspace, monkeypatch, capsys):
+    """The pre-commit hook installs core tracecite without sqlite-vec or torch."""
+    (workspace / "note.md").write_text(f"> {QUOTE} ({PAGE_3})\n", encoding="utf-8")
+    monkeypatch.setitem(sys.modules, "sqlite_vec", None)
+    assert run(capsys, "-q", "note.md") == (0, "")

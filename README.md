@@ -194,17 +194,15 @@ A quotation is a block quote that states the PDF page it comes from:
 
 Block quotes with neither quotation marks nor a citation, and quotations that name a web page or workbook as their source, are counted as skipped.
 
-To check staged files with [pre-commit](https://pre-commit.com), add a local hook. It uses the database on your computer, so it does not suit a CI service without one:
+To check staged files with [pre-commit](https://pre-commit.com), use the `tracecite-verify` hook. Verification reads SQLite directly without `tracecite[evidence]`, so pre-commit installs only TraceCite with zero extra dependencies. Add `--bib references.bib` when checking `.tex` files. The hook uses the database on your computer, so contributors without one can set `SKIP=tracecite-verify` (and it does not suit a CI service without a database):
 
 ```yaml
 repos:
-  - repo: local
+  - repo: https://github.com/yasirroni/tracecite
+    rev: v0.0.9  # replace with the release tag
     hooks:
       - id: tracecite-verify
-        name: verify quotations
-        entry: tracecite verify files --config tracecite.toml --bib references.bib
-        language: system
-        files: \.(md|tex|py)$
+        args: [--config, tracecite.toml]
 ```
 
 ### Install the agent skills

@@ -46,14 +46,12 @@ Exit status `0` means that every checked quotation passed, `1` that a quotation 
 
 ## Pre-commit hook
 
-A local pre-commit hook can run the command on staged files, because it accepts files of any type and exits non-zero only on failure:
+TraceCite provides a `tracecite-verify` hook in `.pre-commit-hooks.yaml` (zero extra dependencies, because verification reads SQLite directly without `sqlite-vec` or `torch`). Add `--bib references.bib` when checking `.tex` files; contributors without a local database can set `SKIP=tracecite-verify`:
 
 ```yaml
-- repo: local
+- repo: https://github.com/yasirroni/tracecite
+  rev: v0.0.9  # replace with the release tag
   hooks:
     - id: tracecite-verify
-      name: verify quotations
-      entry: tracecite verify files --config tracecite.toml --bib references.bib
-      language: system
-      files: \.(md|tex|py)$
+      args: [--config, tracecite.toml]
 ```

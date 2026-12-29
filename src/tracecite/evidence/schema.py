@@ -106,7 +106,9 @@ class UnreadableDatabaseError(RuntimeError):
     """Raised when a database file cannot be read as SQLite."""
 
 
-def _open(database_path: Path, target: str, *, uri: bool) -> sqlite3.Connection:
+def _open(
+    database_path: Path, target: str, *, uri: bool, load_vectors: bool = True
+) -> sqlite3.Connection:
     # True autocommit: every statement outside an explicit BEGIN commits
     # immediately, and nothing implicitly opens a transaction. sync.py relies
     # on this so its single explicit ``BEGIN IMMEDIATE`` block is the only
@@ -123,7 +125,8 @@ def _open(database_path: Path, target: str, *, uri: bool) -> sqlite3.Connection:
         ) from exc
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    vector_backend.ensure_loaded(conn)
+    if load_vectors:
+        vector_backend.ensure_loaded(conn)
     return conn
 
 
@@ -135,7 +138,9 @@ def connect(database_path: Path) -> sqlite3.Connection:
     return _open(database_path, str(database_path), uri=False)
 
 
-def connect_existing(database_path: Path, *, read_only: bool) -> sqlite3.Connection:
+def connect_existing(
+    database_path: Path, *, read_only: bool, load_vectors: bool = True
+) -> sqlite3.Connection:
     """Open an existing database without creating parents, files, or schema."""
 
     database_path = Path(database_path)
@@ -143,7 +148,7 @@ def connect_existing(database_path: Path, *, read_only: bool) -> sqlite3.Connect
         raise FileNotFoundError(f"database does not exist: {database_path}")
     mode = "ro" if read_only else "rw"
     uri = database_path.resolve().as_uri() + f"?mode={mode}"
-    return _open(database_path, uri, uri=True)
+    return _open(database_path, uri, uri=True, load_vectors=load_vectors)
 
 
 def ensure_schema(conn: sqlite3.Connection) -> KnowledgeBaseConfig:
