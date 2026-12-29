@@ -21,6 +21,10 @@ destinations = ["docs_quarto_py/guide/embedding-site.md", "docs_quarto_jl/guide/
 source = "docs/guide/searchable-evidence.md"
 destinations = ["docs_quarto_py/guide/searchable-evidence.md", "docs_quarto_jl/guide/searchable-evidence.md", "docs_jl/src/guide/searchable-evidence.md"]
 
+[[mapping]]
+source = "docs/guide/contributing.md"
+destinations = ["docs_quarto_py/guide/contributing.md", "docs_quarto_jl/guide/contributing.md", "docs_jl/src/guide/contributing.md"]
+
 # Shared pages link to the workbook example in every documentation variant.
 [[mapping]]
 source = "docs/examples/workbook-vector-search/index.md"

@@ -68,7 +68,8 @@ def test_verify_quote_folds_quote_marks_and_case_but_not_words(
 ):
     build_markdown(
         corpus_dir / "notice.md",
-        "Operators must give two years\u2019 notice and \u201cconsult\u201d first.\n",
+        "Operators must give two years\u2019 notice and \u201cconsult\u201d first, "
+        "at 45\u00baF.\n",
     )
     write_manifest(manifest_path, {"notice.md": "notice.md"})
     sync_module.sync(corpus_dir, manifest_path, database_path, embedder=make_embedder())
@@ -80,7 +81,65 @@ def test_verify_quote_folds_quote_marks_and_case_but_not_words(
     assert status("two years\u2019 notice and \u201cconsult\u201d") == "exact"
     assert status('two years\' notice and "consult"') == "normalised"
     assert status("Two Years\u2019 Notice") == "normalised"
+    assert status("first, at 45\u00b0F") == "normalised"
     assert status("two months' notice") == "not-found"
+
+
+@pytest.mark.parametrize(
+    ("quote", "expected"),
+    [
+        ("better utilization of aggregate storage", "normalised"),
+        ("during load-shedding events", "normalised"),
+        ("in 2025-26 only", "normalised"),
+        ("better utilization ... during load-shedding", "normalised"),
+        ("better utilization [\u2026] during load-shedding", "normalised"),
+        # An omission does not hide a cut word or number.
+        ("better utiliz ... during load-shedding", "not-found"),
+        ("better utilization ... ring load-shedding", "not-found"),
+        ("better utilization ... in 20 ... only", "not-found"),
+        ("... during load-shedding ...", "normalised"),
+        ("better utiliz ...", "not-found"),
+        ("better utiliz", "not-found"),
+        ("etter utilization of aggregate storage", "not-found"),
+        ("uti", "not-found"),
+        ("lization", "not-found"),
+        ("816 MW", "not-found"),
+        ("3", "not-found"),
+        ("4 GW", "not-found"),
+        ("2\u00b0C", "not-found"),
+        ("3,816 MW", "exact"),
+        ("0.4 GW", "exact"),
+        ("\u22122\u00b0C", "exact"),
+        # A capital after a line-end hyphen can start a sentence of the next column.
+        ("This study compares", "exact"),
+        ("this study compares", "normalised"),
+        ("Prices in the mar", "not-found"),
+        ("Bogong-Mackay line", "normalised"),
+        # Some PDFs print another hyphen character.
+        ("system load-shedding costs", "normalised"),
+        ("tem load", "not-found"),
+        ("events in 2025-2", "not-found"),
+        ("Plan for bett", "not-found"),
+        ("better utilisation of aggregate storage", "not-found"),
+        ("in 202526 only", "not-found"),
+        ("during load-shedding ... better utilization", "not-found"),
+        ("...", "not-found"),
+    ],
+)
+def test_verify_quote_reads_line_end_hyphens_and_marked_omissions(
+    quote, expected, corpus_dir, manifest_path, database_path, make_embedder
+):
+    build_markdown(
+        corpus_dir / "wrapped.md",
+        "Plan for better uti-\nlization of aggre\u00ad\ngate storage during load-\n"
+        "shedding events in 2025-\n26 only, adding 3,816 MW and 0.4 GW at \u22122\u00b0C.\n"
+        "Prices in the mar-\n\nThis study compares sys\u2010\ntem load\u2011shedding costs "
+        "of the Bogong-\nMackay line.\n",
+    )
+    write_manifest(manifest_path, {"wrapped.md": "wrapped.md"})
+    sync_module.sync(corpus_dir, manifest_path, database_path, embedder=make_embedder())
+    with closing(schema.connect(database_path)) as conn:
+        assert verify.verify_quote(conn, "wrapped.md", 1, quote).status == expected
 
 
 def _write_report(report_path: Path, sources_dir: Path) -> None:
@@ -300,8 +359,19 @@ _DEF_A = "[A]: ../sources/AEMO_2026_ISP.pdf#page=65\n"
         # Empty and whitespace-only quotes.
         f'Evidence [source][A].\n\n> ""\n\n{_DEF_A}',
         f'Evidence [source][A].\n\n> "   "\n\n{_DEF_A}',
+        # A report holds no blockquote other than quotations.
+        "> **Note:** a callout.\n",
     ],
-    ids=["paragraph", "heading", "list", "rule", "two-groups", "empty", "blank"],
+    ids=[
+        "paragraph",
+        "heading",
+        "list",
+        "rule",
+        "two-groups",
+        "empty",
+        "blank",
+        "callout",
+    ],
 )
 def test_unbound_or_empty_quotes_fail_structurally(
     body, corpus_dir, manifest_path, database_path, make_embedder, tmp_path
@@ -328,6 +398,8 @@ def test_code_and_comments_are_ignored_by_citation_scanner(
         "Still hidden [fenced tilde 2][FT2].\n~~~\n\n"
         "    Hidden [indented][I].\n\n"
         "`  Hidden [inline][IC]  `\n\n"
+        "`array`[0]: the first value, and [1]`x`[2]\n\n"
+        "`<!--` opens a comment.\n\n"
         "~Visible [tilde prose][TILDE]~\n"
         "`Hidden [long closer][LONG]``\n"
         "``Hidden [short closer][SHORT]`\n"

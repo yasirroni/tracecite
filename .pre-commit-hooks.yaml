@@ -1,0 +1,6 @@
+- id: tracecite-verify
+  name: verify quotations with TraceCite
+  description: Check quotations in Markdown, LaTeX, and Jupytext files against a TraceCite SQLite database.
+  entry: tracecite verify files -q
+  language: python
+  files: \.(md|tex|py)$

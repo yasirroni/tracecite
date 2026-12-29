@@ -43,6 +43,7 @@ Use only the shipped commands:
 search
 page
 verify quote
+verify files
 verify report
 doctor
 ```
@@ -62,14 +63,16 @@ the paragraph-local `citation_key` that justified the check.
 
 ```text
 missing-definition
-bad-local-path
+malformed-page
+duplicate-definition
+ambiguous-definition
 path-outside-root
 unindexed-path
 bad-page
 page-not-indexed
 ```
 
-It does not independently detect duplicate or unused definitions, source-hash staleness, vector-composited figure crops, unsupported claims, or evidence that needs visual review. Treat those as authoring and review responsibilities; do not build a duplicate verifier inside this skill.
+It does not independently detect unused definitions, source-hash staleness, vector-composited figure crops, unsupported claims, or evidence that needs visual review. Treat those as authoring and review responsibilities; do not build a duplicate verifier inside this skill.
 
 ## Stopping conditions
 

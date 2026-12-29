@@ -1,5 +1,9 @@
 # TraceCite
 
+[![PyPI](https://img.shields.io/pypi/v/tracecite.svg)](https://pypi.org/project/tracecite/)
+[![Tests](https://github.com/yasirroni/tracecite/actions/workflows/test-python.yml/badge.svg)](https://github.com/yasirroni/tracecite/actions/workflows/test-python.yml)
+[![Docs](https://github.com/yasirroni/tracecite/actions/workflows/deploy-docs.yml/badge.svg)](https://yasirroni.github.io/tracecite/)
+
 TraceCite lets people and AI agents search their documents, cite the exact page or cell, and check that a quote matches its source.
 
 TraceCite indexes Markdown, PDF, `.xlsx`, and `.xlsm` files. It stores retained text, source hashes, full-text and vector search records, and locators (PDF pages, Markdown lines, and worksheet ranges), and verifies quotations and report citations against them.
@@ -161,11 +165,49 @@ tracecite verify quote reports/example.pdf 4-5 "Exact quotation" --database evid
 ```
 
 - `exact`: the quotation occurs verbatim.
-- `normalised`: matches after collapsing whitespace, straightening curly quotes and apostrophes, and ignoring case.
+- `normalised`: matches after collapsing whitespace, straightening curly quotes and apostrophes, treating `º` as `°` and `‐` as `-`, ignoring case and spaces around `×`, and joining words hyphenated at a line end. A marked omission (`...`, `[...]`, or `\ldots` in LaTeX) can stand for any words between two passages that both match, in order. Read the omitted words yourself: nothing checks that leaving them out keeps the meaning.
 - `not-found`: anything else, including one changed word.
 - `page-not-indexed` or `source-not-indexed`: the page range or the source is not in the database; these exit 2, other failures exit 1.
 
 Verification reads only the indexed text, so run `tracecite sync` after a file changes to check against the new version.
+
+`tracecite verify files` checks every quotation in Markdown (`.md`), LaTeX (`.tex`), and Jupytext percent-format (`.py`) files, or in directories of them:
+
+```sh
+tracecite verify files notes/ docs/page.py --config tracecite.toml
+tracecite verify files paper/main.tex --bib paper/references.bib --config tracecite.toml
+```
+
+It prints one line when every quotation passes, and otherwise one line for each failure:
+
+```text
+ok: 11/11 quotes verified (0 exact, 11 normalised, 0 skipped)
+```
+
+```text
+notes/review.md:12 not-found epri-p23 p.23: "a changed quotation" (found on PDF p. 24)
+failed: 1/11 quotes (10 passed, 1 failed, 0 skipped)
+```
+
+`--quiet` prints only failures, `--verbose` prints every quotation with its source, and `--json` prints the full result. The exit status is 0 when every checked quotation passes, 1 when one fails, and 2 on a usage or database error.
+
+A quotation is a block quote that states the PDF page it comes from:
+
+- In Markdown, and in the `# %% [markdown]` cells of a `.py` file, cite the page after the quotation (`> "Quotation" ([p. 4](reports/example.pdf#page=4))`) or in the paragraph or list item before it, with an inline link or a reference label.
+- In LaTeX, use a `quote` or `quotation` environment with a citation that gives the page, such as `\cite[p.~4]{key}`. The `file` field of the key in the `--bib` file names the PDF, which is matched to an indexed PDF by file name. `p. 4` is the page that prints the number 4, or the fourth page of the PDF.
+
+Block quotes with neither quotation marks nor a citation, and quotations that name a web page or workbook as their source, are counted as skipped.
+
+To check staged files with [pre-commit](https://pre-commit.com), use the `tracecite-verify` hook. Verification reads SQLite directly without `tracecite[evidence]`, so pre-commit installs only TraceCite with zero extra dependencies. Add `--bib references.bib` when checking `.tex` files. The hook uses the database on your computer, so contributors without one can set `SKIP=tracecite-verify` (and it does not suit a CI service without a database):
+
+```yaml
+repos:
+  - repo: https://github.com/yasirroni/tracecite
+    rev: v0.0.9  # replace with the release tag
+    hooks:
+      - id: tracecite-verify
+        args: [--config, tracecite.toml]
+```
 
 ### Install the agent skills
 
@@ -185,73 +227,8 @@ Rerunning it replaces the copies with the installed version's skills.
 
 ## Contributing
 
-### Environment
-
-```sh
-uv sync --extra evidence --extra test
-```
-
-`uv sync` also installs `tracecite-docs` from the `docs` dependency group to build the documentation.
-
-`requirements.txt` pins the evidence dependencies to the newest versions `pyproject.toml` allows; install it for a reproducible environment. Refresh it with [`pru`](https://github.com/yasirroni/pru); installing `-e ".[evidence]"` in the same command keeps upgrades within `pyproject.toml` bounds:
-
-```sh
-uv pip install -r requirements.txt
-pru -r requirements.txt upgrade_requirements --cmd 'uv pip install --upgrade -e ".[evidence]"'
-```
-
-### Build the documentation
-
-The build needs [Quarto](https://quarto.org/), which bundles Pandoc, and Julia 1.10 or newer for the Julia pages. Set up the Julia environment once:
-
-```sh
-julia --project=. -e 'using Pkg; Pkg.instantiate()'
-```
-
-```sh
-uv run tracecite-docs build docs
-uv run tracecite-docs build docs_quarto_py --only python
-uv run tracecite-docs build docs_quarto_jl --only julia
-```
-
 <!-- TODO:
-Explain the expected `[WARNING] Could not fetch resource`
+In docs/guide/contributing.md, explain the expected `[WARNING] Could not fetch resource`
 -->
 
-Without Julia, the builder names each Julia source it skips and renders the Python overlay, leaving Julia sources untouched. `--only python` or `--only julia` builds one language.
-
-`docs/examples/report-adoption/aemo-isp-comparison/` is a complete author -> check -> index -> search -> doctor -> publish-only example using two AEMO Integrated System Plan reports.
-
-`docs/examples/report-adoption/aemo-isp-comparison/docs/tracecite.toml` demonstrates the documentation evidence contract. Schema version 1 defines exactly `authored_root`, `retained_root`, `staged_root`, `source_links`, `index_output`, `publication_exclude`, and optional `host_render_command` under `[docs]`. Contract paths are repository-relative and stay inside the repository.
-
-Open the built site:
-
-```sh
-open docs/build/index.html
-```
-
-### Lint and format
-
-On each commit, [pre-commit](https://pre-commit.com/) runs [Ruff](https://docs.astral.sh/ruff/) on changed Python files and [ty](https://github.com/astral-sh/ty) on the whole project. Install it once and enable the hook:
-
-```sh
-uv tool install pre-commit
-pre-commit install
-```
-
-`pre-commit run --all-files` checks every file. [Pyright](https://github.com/microsoft/pyright), the checker behind Pylance, runs only on request with `pre-commit run --hook-stage manual pyright --all-files`.
-
-### Test
-
-Python tests and build:
-
-```sh
-python -m pytest
-uv build
-```
-
-The Julia package is tested by `docs/examples/julia/dirty_dataframe.jl`, which the documentation build runs with its hidden checks:
-
-```sh
-tracecite-docs build docs
-```
+Development setup, documentation builds, linting, and tests are in the [Contributing guide](https://yasirroni.github.io/tracecite/guide/contributing.html).

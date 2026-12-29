@@ -26,6 +26,8 @@ TraceCite keeps implementation, tests, build tools, and published documentation 
 │   │   ├── api.md
 │   │   ├── architecture.html.md
 │   │   ├── architecture.md
+│   │   ├── contributing.html.md
+│   │   ├── contributing.md
 │   │   ├── embedding-site.html.md
 │   │   ├── embedding-site.md
 │   │   ├── repository_layout.html.md
@@ -66,6 +68,8 @@ TraceCite keeps implementation, tests, build tools, and published documentation 
 │   │   ├── api.md
 │   │   ├── architecture.html.md
 │   │   ├── architecture.md
+│   │   ├── contributing.html.md
+│   │   ├── contributing.md
 │   │   ├── embedding-site.html.md
 │   │   ├── embedding-site.md
 │   │   ├── repository_layout.html.md
@@ -93,6 +97,8 @@ TraceCite keeps implementation, tests, build tools, and published documentation 
 │   │   ├── api.md
 │   │   ├── architecture.html.md
 │   │   ├── architecture.md
+│   │   ├── contributing.html.md
+│   │   ├── contributing.md
 │   │   ├── embedding-site.html.md
 │   │   ├── embedding-site.md
 │   │   ├── repository_layout.html.md
@@ -141,6 +147,7 @@ TraceCite keeps implementation, tests, build tools, and published documentation 
 │   │   ├── test_sync.py
 │   │   ├── test_vector_backend.py
 │   │   ├── test_verify.py
+│   │   ├── test_verify_files.py
 │   │   └── test_workbook.py
 │   ├── fixtures/
 │   │   └── sample-report.md

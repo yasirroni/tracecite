@@ -31,4 +31,4 @@ There is no approximate-nearest-neighbour index. `SqliteVecBackend.search()` run
 
 ## Exact terms
 
-The FTS5 `unicode61` tokenizer keeps exact identifiers, numbers, and acronyms in the lexical half of retrieval, so do not rely on the vector half alone for exact wording. `verify quote` and `verify report` bypass ranked search and check the retained `pages.text` directly; see `references/pdf-and-assets.md`.
+The FTS5 `unicode61` tokenizer keeps exact identifiers, numbers, and acronyms in the lexical half of retrieval, so do not rely on the vector half alone for exact wording. `verify quote` and `verify report` bypass ranked search and check the retained `pages.text` directly; see `references/quotation-checks.md`.

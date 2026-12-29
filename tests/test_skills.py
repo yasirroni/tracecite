@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import tracecite
@@ -20,8 +21,12 @@ def test_skills_install_replaces_copies_in_agents_skills(
         "writing-evidence-backed-reports",
         "routing-documentation-source-links",
     ):
-        installed = tmp_path / ".agents" / "skills" / name / "SKILL.md"
-        assert installed.read_text(encoding="utf-8") == (
-            bundled / name / "SKILL.md"
-        ).read_text(encoding="utf-8")
+        source_dir = bundled / name
+        target_dir = tmp_path / ".agents" / "skills" / name
+        for source_file in sorted(p for p in source_dir.rglob("*") if p.is_file()):
+            installed = target_dir / source_file.relative_to(source_dir)
+            assert installed.read_bytes() == source_file.read_bytes()
+        skill_text = (target_dir / "SKILL.md").read_text(encoding="utf-8")
+        for ref in re.findall(r"`(references/[^`]+)`", skill_text):
+            assert (target_dir / ref).is_file()
     assert not stale.exists()

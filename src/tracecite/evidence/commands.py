@@ -6,7 +6,8 @@ import json
 import re
 import sqlite3
 import sys
-from collections import defaultdict
+import textwrap
+from collections import Counter, defaultdict
 from contextlib import closing, contextmanager
 from pathlib import Path
 
@@ -25,15 +26,21 @@ def _json(value, indent: int | None = None) -> str:
 
 def _require(value, flag: str):
     if value is None:
-        raise SystemExit(f"error: {flag} is required for this command")
+        raise ValueError(f"{flag} is required for this command")
     return value
 
 
 @contextmanager
-def _database(database: Path | None, *, read_only: bool = True):
+def _database(
+    database: Path | None, *, read_only: bool = True, load_vectors: bool = True
+):
     """Open an existing database, check its schema, and close it on exit."""
     with closing(
-        schema.connect_existing(_require(database, "--database"), read_only=read_only)
+        schema.connect_existing(
+            _require(database, "--database"),
+            read_only=read_only,
+            load_vectors=load_vectors,
+        )
     ) as conn:
         schema.ensure_schema(conn)
         yield conn
@@ -396,7 +403,7 @@ def _ranked_results(conn, limit, fts_rank, vector_rank):
 def cmd_search(args: argparse.Namespace) -> int:
     from .page_output import page_assets_for
 
-    with _database(args.database) as conn:
+    with _database(args.database, load_vectors=not args.lexical_only) as conn:
         model_cache_dir = (
             args.model_cache_dir or Path(args.database).resolve().parent / "model-cache"
         )
@@ -436,7 +443,7 @@ def cmd_page(args: argparse.Namespace) -> int:
         resolve_page_selection,
     )
 
-    with _database(args.database) as conn:
+    with _database(args.database, load_vectors=False) as conn:
         source_path, source_row = _indexed_source(conn, args)
         if source_row is None:
             print(f"not-found: {source_path} page {args.page or 1}", file=sys.stderr)
@@ -489,7 +496,7 @@ def cmd_page(args: argparse.Namespace) -> int:
 def cmd_extract_pages(args: argparse.Namespace) -> int:
     from .page_extraction import extract_pages
 
-    with _database(args.database) as conn:
+    with _database(args.database, load_vectors=False) as conn:
         root = Path(args.root or Path.cwd()).resolve()
         result = extract_pages(conn, root, args.source_path, args.page, args.output_dir)
         print(
@@ -520,7 +527,7 @@ def cmd_verify_quote(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    with _database(args.database) as conn:
+    with _database(args.database, load_vectors=False) as conn:
         source_path, source_row = _indexed_source(conn, args)
         if source_row is None:
             print(f"tracecite: {source_path} is not indexed", file=sys.stderr)
@@ -558,7 +565,7 @@ def _quote_json(result) -> dict:
 def cmd_verify_report(args: argparse.Namespace) -> int:
     from . import verify
 
-    with _database(args.database) as conn:
+    with _database(args.database, load_vectors=False) as conn:
         result = verify.verify_report(
             conn,
             args.report_path,
@@ -570,7 +577,8 @@ def cmd_verify_report(args: argparse.Namespace) -> int:
             _json(
                 {
                     "citation_issues": [
-                        issue.__dict__ for issue in result.citation_issues
+                        {"key": issue.key, "kind": issue.kind, "detail": issue.detail}
+                        for issue in result.citation_issues
                     ],
                     "quote_results": [_quote_json(q) for q in result.quote_results],
                     "source_link_issues": result.source_link_issues,
@@ -580,6 +588,82 @@ def cmd_verify_report(args: argparse.Namespace) -> int:
             )
         )
     return 0 if result.ok else 1
+
+
+def cmd_verify_files(args: argparse.Namespace) -> int:
+    from . import verify_files
+
+    with _database(args.database, load_vectors=False) as conn:
+        files = verify_files.verify_files(
+            conn,
+            verify_files.files_under(args.paths, args.ext),
+            args.root or Path.cwd(),
+            bib_paths=args.bib_paths,
+        )
+    counts = Counter(quote.status for file in files for quote in file.quotes)
+    skipped = counts["skipped"]
+    checked = counts.total() - skipped
+    passed = counts["exact"] + counts["normalised"]
+    broken = sum(len(file.citation_issues) for file in files)
+    ok = passed == checked and not broken
+    if args.json:
+        payload = {
+            "ok": ok,
+            "checked": checked,
+            "passed": passed,
+            "skipped": skipped,
+            "quotes": [
+                {
+                    "path": str(file.path),
+                    "line": quote.line,
+                    **_quote_json(quote),
+                    "detail": quote.detail,
+                }
+                for file in files
+                for quote in file.quotes
+            ],
+            "citation_issues": [
+                {"path": str(file.path), **dataclasses.asdict(issue)}
+                for file in files
+                for issue in file.citation_issues
+            ],
+        }
+        print(_json(payload, indent=2))
+        return 0 if ok else 1
+    for file in files:
+        for issue in file.citation_issues:
+            print(f"{file.path}:{issue.line} {issue.kind} {issue.key}: {issue.detail}")
+        for quote in file.quotes:
+            if args.verbose or quote.status not in {"exact", "normalised", "skipped"}:
+                print(_quote_line(file.path, quote, args.verbose))
+    if args.quiet:
+        return 0 if ok else 1
+    tally = f"{counts['exact']} exact, {counts['normalised']} normalised"
+    if not ok:
+        failed = checked - passed
+        print(
+            f"failed: {failed}/{checked} quotes "
+            f"({passed} passed, {failed} failed, {skipped} skipped)"
+            + (f", {broken} broken citation(s)" if broken else "")
+        )
+    elif not counts:
+        print("ok: 0 quotes found")
+    else:
+        print(f"ok: {passed}/{checked} quotes verified ({tally}, {skipped} skipped)")
+    return 0 if ok else 1
+
+
+def _quote_line(path: Path, quote, verbose: bool) -> str:
+    """Format a quotation as ``path:line status key p.N: text (detail)``."""
+    line = f"{path}:{quote.line} {quote.status}"
+    if quote.citation_key:
+        line += f" {quote.citation_key}"
+    if quote.physical_page:
+        line += f" p.{quote.physical_page}"
+    if quote.source_path and (verbose or not quote.citation_key):
+        line += f" {quote.source_path}"
+    line += f': "{textwrap.shorten(quote.quote, 80, placeholder="...")}"'
+    return f"{line} ({quote.detail})" if quote.detail else line
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:

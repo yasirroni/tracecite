@@ -64,6 +64,10 @@
       "sha256": "22b69dbeb8754063392002b7e2066376635c8069a2a8cb482a5912260c9c14a5",
       "source": "docs/guide/architecture.md"
     },
+    "guide/contributing.md": {
+      "sha256": "64b808ed71558e15f1a7866d8dac5e6793020637a5ca3894eb7b82e037eadae7",
+      "source": "docs/guide/contributing.md"
+    },
     "guide/embedding-site.md": {
       "sha256": "0c45810046eb255e24336707373e972a55d892572bc02d65ec0d88d85fe3f1ab",
       "source": "docs/guide/embedding-site.md"

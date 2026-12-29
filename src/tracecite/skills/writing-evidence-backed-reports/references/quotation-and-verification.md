@@ -20,7 +20,7 @@ Use the installed `tracecite` console script from the active environment. Do not
 | State | Meaning | Authoring action |
 |---|---|---|
 | `exact` | The submitted text matches retained page text exactly. | Quote may be used after source-page review. |
-| `normalised` | It matches after whitespace is collapsed, curly quote marks are straightened, and case is ignored. | Quote may be used, but compare with the visible PDF page. |
+| `normalised` | It matches after whitespace is collapsed, curly quote marks are straightened, case and spaces around `×` are ignored, and words hyphenated at a line end are joined. A marked omission (`...`) can stand for any words between passages that match in order. | Quote may be used, but check that an omission keeps the meaning, and compare with the visible PDF page. |
 | `not-found` | The verifier cannot establish the quotation. | Do not use it as an exact quotation. |
 | `page-not-indexed`, `source-not-indexed` | The page range or the source is not in the database. | Check the path and physical page, or sync the source, then verify again. |
 
@@ -28,7 +28,7 @@ There is no `fuzzy` verifier state. Similarity search may help locate a passage,
 
 ## Batch-verifier boundary
 
-`tracecite verify report` checks reference definitions, source paths, local paths, indexed pages, and associated block quotations according to the shipped implementation. It does not establish that every analytical claim is supported.
+`tracecite verify files` checks quotations (and broken local reference-style `#page=N` links) in Markdown, LaTeX, and Jupytext files. For a report, `tracecite verify report` checks reference definitions, source paths, local paths, indexed pages, and associated block quotations according to the shipped implementation. It does not establish that every analytical claim is supported.
 
 Before acceptance, manually check:
 

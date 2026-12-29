@@ -28,6 +28,7 @@ HELP_INVOCATIONS = [
     ["verify", "--help"],
     ["verify", "quote", "--help"],
     ["verify", "report", "--help"],
+    ["verify", "files", "--help"],
     ["prune", "--help"],
     ["doctor", "--help"],
 ]

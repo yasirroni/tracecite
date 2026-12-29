@@ -58,3 +58,5 @@ website:
             text: Control code visibility in Quarto
       - href: examples/literate_documenter/index.md
         text: Literate and Documenter fixture
+      - href: guide/contributing.md
+        text: Contributing
